@@ -1,0 +1,556 @@
+/**
+ * MaestroPulse Application Orchestrator (State, Queue, Prefetch & Bilingual UI)
+ */
+const I18N = {
+  vi: {
+    settings_btn: "Cài đặt & Lịch sử",
+    mood_heading: "Tâm Trạng & Vibe",
+    mood_auto: "Tự Do Theo Gu",
+    mood_chill: "Chill Đêm Khuya",
+    mood_focus: "Tập Trung Học Bài",
+    mood_energetic: "Năng Lượng & Sôi Động",
+    mood_indie: "Lofi / Indie",
+    dj_voice_heading: "Giọng DJ & Ngôn Ngữ",
+    voice_label: "Giọng đọc edge-tts",
+    script_lang_label: "Ngôn ngữ lời dẫn",
+    freq_heading: "Tần Suất DJ Nói",
+    freq_every: "Mỗi bài",
+    freq_two: "Cách 1 bài",
+    freq_mood: "Đổi vibe",
+    transition_heading: "Chế Độ Chuyển Cảnh",
+    mode_a: "Nói xong mới vào bài mới",
+    mode_b: "Bơm dần bài mới khi DJ nói (70%)",
+    stats_heading: "Thống Kê Gu Nhạc",
+    stat_liked: "Đã thích",
+    stat_skipped: "Đã bỏ qua",
+    stat_total: "Kho gu",
+    overlay_title: "Sẵn Sàng Lên Sóng",
+    overlay_desc: "Nhấn để mở khóa âm thanh trình duyệt và để MaestroPulse bắt đầu dẫn dắt đài phát thanh riêng của bạn.",
+    start_broadcast: "Khởi động Đài DJ",
+    toggle_video: "Hiện Video",
+    hide_video: "Ẩn Video",
+    waiting_artist: "Đang chờ tín hiệu mở màn...",
+    dj_standby: "Đang chờ điểm chuyển cảnh",
+    dj_speaking: "Maestro đang dẫn lời...",
+    dj_welcome_script: "“Chào mừng bạn đến với MaestroPulse. Khi giai điệu hiện tại lắng xuống, tôi sẽ dẫn lối sang bản nhạc tiếp theo.”",
+    btn_like: "Thích",
+    btn_skip: "Skip bài",
+    queue_heading: "Hàng Đợi Đã Bắt Cặp",
+    queue_empty: "Hàng đợi sẽ tự động nạp 5 bài hát kèm lời dẫn...",
+    modal_title: "Cài Đặt & Nhập Gu Nhạc",
+    api_key_label: "Gemini Cloud API Key (Miễn phí tại Google AI Studio)",
+    save_btn: "Lưu",
+    seed_label: "Quick Seed (Nhập 3–5 nghệ sĩ hoặc bài hát, mỗi dòng 1 mục)",
+    seed_btn: "Gieo Hạt Gu Nhạc",
+    takeout_label: "Import Google Takeout (watch-history.json / search-history.json / .txt)",
+    import_btn: "Phân Tích & Lưu",
+    dimming_cue: "Đang hạ nhạc cho DJ vào...",
+    tracks_unit: "bài trong kho gu",
+  },
+  en: {
+    settings_btn: "Settings & Archive",
+    mood_heading: "Mood & Atmosphere",
+    mood_auto: "Freeform Taste",
+    mood_chill: "Late-Night Chill",
+    mood_focus: "Deep Focus",
+    mood_energetic: "Electric Energy",
+    mood_indie: "Lofi / Indie",
+    dj_voice_heading: "Maestro Voice & Tongue",
+    voice_label: "edge-tts Voice",
+    script_lang_label: "Commentary Language",
+    freq_heading: "Commentary Cadence",
+    freq_every: "Every track",
+    freq_two: "Every 2 tracks",
+    freq_mood: "Mood shift",
+    transition_heading: "Transition Choreography",
+    mode_a: "Cue next track after Maestro finishes",
+    mode_b: "Swell next track at 70% commentary",
+    stats_heading: "Taste Telemetry",
+    stat_liked: "Liked",
+    stat_skipped: "Skipped",
+    stat_total: "Archive",
+    overlay_title: "Ready to Conduct",
+    overlay_desc: "Click below to unlock browser audio and let MaestroPulse orchestrate your living radio salon.",
+    start_broadcast: "Start Broadcast",
+    toggle_video: "Show Video",
+    hide_video: "Hide Video",
+    waiting_artist: "Awaiting the opening movement...",
+    dj_standby: "Standing by for transition cue",
+    dj_speaking: "Maestro is speaking...",
+    dj_welcome_script: "“Welcome to MaestroPulse. As each movement fades, I shall usher in the next.”",
+    btn_like: "Like",
+    btn_skip: "Skip",
+    queue_heading: "Paired Queue",
+    queue_empty: "5 curated tracks with pre-rendered voiceovers will appear here...",
+    modal_title: "Settings & Taste Import",
+    api_key_label: "Gemini Cloud API Key (Free at Google AI Studio)",
+    save_btn: "Save",
+    seed_label: "Quick Seed (Enter 3–5 artists or tracks, one per line)",
+    seed_btn: "Seed Taste Profile",
+    takeout_label: "Import Google Takeout (watch-history.json / search-history.json / .txt)",
+    import_btn: "Analyze & Store",
+    dimming_cue: "Dimming stage for Maestro...",
+    tracks_unit: "tracks in archive",
+  },
+};
+
+const TRANSITION_LABELS = {
+  same_vibe: { vi: "Giữ vibe", en: "Same Vibe" },
+  mood_shift: { vi: "Đổi gió", en: "Mood Shift" },
+  throwback: { vi: "Quen thuộc", en: "Throwback" },
+  discovery: { vi: "Khám phá mới", en: "Discovery" },
+};
+
+const state = {
+  uiLang: "vi",
+  config: {
+    mood: "auto",
+    voice: "vi-VN-NamMinhNeural",
+    language: "vi",
+    dj_frequency: "every_track",
+    transition_mode: "mode_a",
+    has_api_key: false,
+  },
+  queue: [],
+  currentItem: null,
+  isPrefetching: false,
+  started: false,
+  videoVisible: false,
+  likedCurrent: false,
+};
+
+const els = {
+  overlay: document.getElementById("broadcast-overlay"),
+  startBtn: document.getElementById("start-broadcast-btn"),
+  voiceSelect: document.getElementById("voice-select"),
+  scriptLangSelect: document.getElementById("script-lang-select"),
+  queueList: document.getElementById("queue-list"),
+  queueCount: document.getElementById("queue-count-pill"),
+  npThumb: document.getElementById("np-thumbnail"),
+  npTitle: document.getElementById("np-title"),
+  npArtist: document.getElementById("np-artist"),
+  npSourceBadge: document.getElementById("np-source-badge"),
+  npTransitionBadge: document.getElementById("np-transition-badge"),
+  timeCurrent: document.getElementById("time-current"),
+  timeTotal: document.getElementById("time-total"),
+  transitionCue: document.getElementById("transition-cue"),
+  progressFill: document.getElementById("progress-fill"),
+  djBox: document.getElementById("dj-box"),
+  djStatus: document.getElementById("dj-status-text"),
+  djScript: document.getElementById("dj-script-text"),
+  playPauseBtn: document.getElementById("play-pause-btn"),
+  playPauseIcon: document.getElementById("play-pause-icon"),
+  likeBtn: document.getElementById("like-btn"),
+  skipBtn: document.getElementById("skip-btn"),
+  volumeSlider: document.getElementById("volume-slider"),
+  volReadout: document.getElementById("vol-readout"),
+  visualizer: document.getElementById("visualizer"),
+  ytWrap: document.getElementById("yt-frame-wrap"),
+  toggleVideoBtn: document.getElementById("toggle-video-btn"),
+  archiveText: document.getElementById("archive-count-text"),
+  statLiked: document.getElementById("stat-liked"),
+  statSkipped: document.getElementById("stat-skipped"),
+  statTotal: document.getElementById("stat-total"),
+  geminiDot: document.getElementById("gemini-dot"),
+  modal: document.getElementById("settings-modal"),
+  openSettingsBtn: document.getElementById("open-settings-btn"),
+  closeSettingsBtn: document.getElementById("close-settings-btn"),
+  apiKeyInput: document.getElementById("api-key-input"),
+  apiKeyStatus: document.getElementById("api-key-status"),
+  saveApiKeyBtn: document.getElementById("save-api-key-btn"),
+  quickSeedInput: document.getElementById("quick-seed-input"),
+  seedSubmitBtn: document.getElementById("seed-submit-btn"),
+  takeoutFileInput: document.getElementById("takeout-file-input"),
+  importFileBtn: document.getElementById("import-file-btn"),
+  importStatus: document.getElementById("import-status"),
+};
+
+function formatTime(sec) {
+  const s = Math.max(0, Math.floor(sec || 0));
+  const mins = Math.floor(s / 60);
+  const secs = s % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+function applyUiLanguage(lang) {
+  state.uiLang = lang === "en" ? "en" : "vi";
+  const dict = I18N[state.uiLang];
+
+  document.querySelectorAll("[data-i18n]").forEach((node) => {
+    const key = node.getAttribute("data-i18n");
+    if (dict[key]) node.textContent = dict[key];
+  });
+
+  document.querySelectorAll(".lang-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.uiLang === state.uiLang);
+  });
+
+  els.toggleVideoBtn.textContent = state.videoVisible ? dict.hide_video : dict.toggle_video;
+  renderQueue();
+}
+
+function updateStatsUI(stats) {
+  if (!stats) return;
+  const total = stats.total_tracks ?? 0;
+  els.statTotal.textContent = total;
+  els.statLiked.textContent = stats.liked_count ?? 0;
+  els.statSkipped.textContent = stats.skipped_count ?? 0;
+  els.archiveText.textContent = `${total.toLocaleString()} ${I18N[state.uiLang].tracks_unit}`;
+}
+
+function renderQueue() {
+  els.queueCount.textContent = state.queue.length;
+  if (state.queue.length === 0) {
+    els.queueList.innerHTML = `<p class="queue-empty">${I18N[state.uiLang].queue_empty}</p>`;
+    return;
+  }
+
+  els.queueList.innerHTML = state.queue
+    .map((item) => {
+      const t = item.track;
+      const reasonObj = TRANSITION_LABELS[item.transition_type] || TRANSITION_LABELS.same_vibe;
+      const reasonText = reasonObj[state.uiLang];
+      const dotClass = item.dj_audio_url ? "audio-ready-dot" : "audio-ready-dot silent";
+      return `
+        <div class="queue-item">
+          <img class="queue-thumb" src="${t.thumbnail}" alt="" />
+          <div class="queue-info">
+            <div class="queue-title">${escapeHtml(t.title)}</div>
+            <div class="queue-artist">${escapeHtml(t.artist)}</div>
+            <div class="queue-meta-row">
+              <span class="queue-reason">${reasonText}</span>
+              <span class="queue-duration">${t.duration || ""}</span>
+            </div>
+          </div>
+          <span class="${dotClass}" title="${item.dj_audio_url ? "DJ audio ready" : "No DJ cue"}"></span>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+function escapeHtml(str) {
+  return String(str || "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+async function prefetchQueueIfNeeded(force = false) {
+  if (state.isPrefetching) return;
+  if (!force && state.queue.length > 2) return;
+
+  state.isPrefetching = true;
+  try {
+    const excludeTitles = [];
+    if (state.currentItem?.track?.title) excludeTitles.push(state.currentItem.track.title);
+    state.queue.forEach((q) => excludeTitles.push(q.track.title));
+
+    const data = await MaestroAPI.fetchBatch({
+      mood: state.config.mood,
+      language: state.config.language,
+      voice: state.config.voice,
+      djFrequency: state.config.dj_frequency,
+      currentTrack: state.currentItem ? state.currentItem.track : null,
+      excludeTitles,
+    });
+
+    if (Array.isArray(data.items) && data.items.length > 0) {
+      state.queue.push(...data.items);
+      els.npSourceBadge.textContent = data.source === "fallback" ? "FALLBACK ARCHIVE" : `AI • ${data.source.toUpperCase()}`;
+      renderQueue();
+    }
+  } catch (err) {
+    console.error("Prefetch error:", err);
+  } finally {
+    state.isPrefetching = false;
+  }
+}
+
+function consumeNextTrack() {
+  if (state.queue.length === 0) return null;
+  const next = state.queue.shift();
+  renderQueue();
+  if (state.queue.length <= 2) {
+    prefetchQueueIfNeeded();
+  }
+  return next;
+}
+
+const player = new MaestroPlayer({
+  onTrackStarted(item) {
+    state.currentItem = item;
+    state.likedCurrent = false;
+    els.likeBtn.classList.remove("liked");
+
+    const t = item.track;
+    els.npThumb.src = t.thumbnail;
+    els.npTitle.textContent = t.title;
+    els.npArtist.textContent = t.artist;
+    els.npTransitionBadge.textContent =
+      (TRANSITION_LABELS[item.transition_type] || TRANSITION_LABELS.same_vibe)[state.uiLang];
+
+    if (item.dj_script) {
+      els.djScript.textContent = `“${item.dj_script}”`;
+    }
+    els.transitionCue.textContent = "";
+
+    MaestroAPI.sendFeedback({
+      videoId: t.video_id,
+      action: "played",
+      title: t.title,
+      artist: t.artist,
+      mood: state.config.mood,
+      language: state.config.language,
+    }).catch(() => {});
+  },
+
+  peekNextTrack() {
+    return state.queue.length > 0 ? state.queue[0] : null;
+  },
+
+  consumeNextTrack() {
+    return consumeNextTrack();
+  },
+
+  onProgress(current, duration, remaining, isTransitioning) {
+    els.timeCurrent.textContent = formatTime(current);
+    els.timeTotal.textContent = formatTime(duration);
+    const pct = duration > 0 ? Math.min(100, (current / duration) * 100) : 0;
+    els.progressFill.style.width = `${pct}%`;
+
+    if (isTransitioning) {
+      els.transitionCue.textContent = I18N[state.uiLang].dimming_cue;
+    } else if (remaining <= 15 && remaining > 7.5) {
+      els.transitionCue.textContent = `${Math.ceil(remaining - 7.5)}s`;
+    } else {
+      els.transitionCue.textContent = "";
+    }
+  },
+
+  onDjSpeakStart(nextItem) {
+    els.djBox.classList.add("speaking");
+    els.djStatus.textContent = I18N[state.uiLang].dj_speaking;
+    if (nextItem.dj_script) {
+      els.djScript.textContent = `“${nextItem.dj_script}”`;
+    }
+  },
+
+  onDjSpeakEnd() {
+    els.djBox.classList.remove("speaking");
+    els.djStatus.textContent = I18N[state.uiLang].dj_standby;
+  },
+
+  onVolumeChange(vol, isDimming) {
+    els.volReadout.textContent = isDimming ? `${vol}% 🎙` : `${vol}%`;
+  },
+
+  onPlayStateChange(isPlaying) {
+    els.playPauseIcon.textContent = isPlaying ? "⏸" : "▶";
+    els.visualizer.classList.toggle("active", isPlaying);
+  },
+
+  async onVideoError(badVideoId) {
+    if (badVideoId) {
+      await MaestroAPI.reportError(badVideoId);
+    }
+    const next = consumeNextTrack();
+    if (next) {
+      player.playTrack(next);
+    } else {
+      await prefetchQueueIfNeeded(true);
+      const fallbackNext = consumeNextTrack();
+      if (fallbackNext) player.playTrack(fallbackNext);
+    }
+  },
+});
+
+async function bootstrap() {
+  applyUiLanguage("vi");
+  player.initYouTube();
+
+  try {
+    const status = await MaestroAPI.getStatus();
+    state.config = { ...state.config, ...status.config };
+    updateStatsUI(status);
+
+    els.geminiDot.classList.toggle("warn", !status.has_api_key);
+    els.apiKeyStatus.textContent = status.has_api_key
+      ? `API Key active (${status.config.api_key_masked})`
+      : "No API Key set — running in Resilient Fallback mode.";
+
+    els.voiceSelect.innerHTML = (status.voices || [])
+      .map((v) => `<option value="${v.id}">${v.label}</option>`)
+      .join("");
+    els.voiceSelect.value = state.config.voice;
+    els.scriptLangSelect.value = state.config.language;
+    player.setTransitionMode(state.config.transition_mode);
+    syncControlSelections();
+  } catch (err) {
+    console.error("Bootstrap error:", err);
+  }
+}
+
+function syncControlSelections() {
+  document.querySelectorAll(".mood-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.mood === state.config.mood);
+  });
+  document.querySelectorAll(".seg-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.freq === state.config.dj_frequency);
+  });
+  document.querySelectorAll(".mode-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.mode === state.config.transition_mode);
+  });
+}
+
+async function persistConfig(updates) {
+  state.config = { ...state.config, ...updates };
+  const res = await MaestroAPI.saveConfig(updates);
+  if (res.config) {
+    state.config = { ...state.config, ...res.config };
+    els.geminiDot.classList.toggle("warn", !res.config.has_api_key);
+  }
+}
+
+// Event Listeners
+els.startBtn.addEventListener("click", async () => {
+  player.unlockAudio();
+  els.overlay.classList.add("hidden");
+  state.started = true;
+
+  await prefetchQueueIfNeeded(true);
+  const first = consumeNextTrack();
+  if (first) {
+    player.playTrack(first);
+  }
+});
+
+els.playPauseBtn.addEventListener("click", () => player.togglePlayPause());
+
+els.likeBtn.addEventListener("click", async () => {
+  if (!state.currentItem) return;
+  const t = state.currentItem.track;
+  state.likedCurrent = true;
+  els.likeBtn.classList.add("liked");
+  const res = await MaestroAPI.sendFeedback({
+    videoId: t.video_id,
+    action: "like",
+    elapsedSeconds: player.getElapsedSeconds(),
+    title: t.title,
+    artist: t.artist,
+    mood: state.config.mood,
+    language: state.config.language,
+  });
+  updateStatsUI(res.stats);
+});
+
+els.skipBtn.addEventListener("click", async () => {
+  if (!state.currentItem) return;
+  const t = state.currentItem.track;
+  const elapsed = player.getElapsedSeconds();
+  player.cancelTransition();
+
+  const res = await MaestroAPI.sendFeedback({
+    videoId: t.video_id,
+    action: "skip",
+    elapsedSeconds: elapsed,
+    title: t.title,
+    artist: t.artist,
+    mood: state.config.mood,
+    language: state.config.language,
+  });
+  updateStatsUI(res.stats);
+
+  let next = consumeNextTrack();
+  if (!next) {
+    await prefetchQueueIfNeeded(true);
+    next = consumeNextTrack();
+  }
+  if (next) player.playTrack(next);
+});
+
+els.volumeSlider.addEventListener("input", (e) => {
+  player.setMasterVolume(e.target.value);
+});
+
+els.toggleVideoBtn.addEventListener("click", () => {
+  state.videoVisible = !state.videoVisible;
+  els.ytWrap.classList.toggle("collapsed", !state.videoVisible);
+  els.toggleVideoBtn.textContent = state.videoVisible
+    ? I18N[state.uiLang].hide_video
+    : I18N[state.uiLang].toggle_video;
+});
+
+document.querySelectorAll(".lang-btn").forEach((btn) => {
+  btn.addEventListener("click", () => applyUiLanguage(btn.dataset.uiLang));
+});
+
+document.querySelectorAll(".mood-btn").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    await persistConfig({ mood: btn.dataset.mood });
+    syncControlSelections();
+    state.queue = [];
+    renderQueue();
+    await prefetchQueueIfNeeded(true);
+  });
+});
+
+els.voiceSelect.addEventListener("change", (e) => persistConfig({ voice: e.target.value }));
+els.scriptLangSelect.addEventListener("change", (e) => persistConfig({ language: e.target.value }));
+
+document.querySelectorAll(".seg-btn").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    await persistConfig({ dj_frequency: btn.dataset.freq });
+    syncControlSelections();
+  });
+});
+
+document.querySelectorAll(".mode-btn").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    await persistConfig({ transition_mode: btn.dataset.mode });
+    player.setTransitionMode(btn.dataset.mode);
+    syncControlSelections();
+  });
+});
+
+// Settings Modal
+els.openSettingsBtn.addEventListener("click", () => els.modal.classList.remove("hidden"));
+els.closeSettingsBtn.addEventListener("click", () => els.modal.classList.add("hidden"));
+els.modal.addEventListener("click", (e) => {
+  if (e.target === els.modal) els.modal.classList.add("hidden");
+});
+
+els.saveApiKeyBtn.addEventListener("click", async () => {
+  const key = els.apiKeyInput.value.trim();
+  const res = await MaestroAPI.saveConfig({ api_key: key });
+  state.config = { ...state.config, ...res.config };
+  els.geminiDot.classList.toggle("warn", !res.config.has_api_key);
+  els.apiKeyStatus.textContent = res.config.has_api_key
+    ? `Saved! (${res.config.api_key_masked})`
+    : "API Key cleared.";
+  els.apiKeyInput.value = "";
+});
+
+els.seedSubmitBtn.addEventListener("click", async () => {
+  const lines = els.quickSeedInput.value
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (!lines.length) return;
+  const res = await MaestroAPI.importSeeds(lines, state.config.mood);
+  updateStatsUI(res.stats);
+  els.importStatus.textContent = `Seeded ${res.summary.music_added} entries into your archive.`;
+  els.quickSeedInput.value = "";
+});
+
+els.importFileBtn.addEventListener("click", async () => {
+  const file = els.takeoutFileInput.files[0];
+  if (!file) return;
+  els.importStatus.textContent = "Analyzing archive...";
+  const res = await MaestroAPI.importFile(file);
+  updateStatsUI(res.stats);
+  els.importStatus.textContent = `Processed ${res.summary.total_processed} items • Added ${res.summary.music_added} tracks (Filtered ${res.summary.non_music_filtered} non-music).`;
+});
+
+bootstrap();

@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MaestroPulse — Autonomous AI Radio Conductor</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <div class="ambient-glow ambient-gold"></div>
+  <div class="ambient-glow ambient-violet"></div>
+
+  <!-- Header Bar -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-emblem" aria-hidden="true">
+        <span></span><span></span><span></span><span></span><span></span>
+      </div>
+      <div>
+        <h1 class="brand-title">MaestroPulse</h1>
+        <p class="brand-subtitle">AUTONOMOUS AI RADIO CONDUCTOR</p>
+      </div>
+    </div>
+
+    <div class="topbar-right">
+      <div class="service-pill" id="service-status-pill">
+        <span class="status-dot online" id="gemini-dot"></span>
+        <span>Gemini Cloud • edge-tts • YouTube Music</span>
+      </div>
+
+      <div class="archive-pill" id="archive-count-pill">
+        <span class="gold-accent">✦</span>
+        <span id="archive-count-text">0 tracks</span>
+      </div>
+
+      <div class="lang-switch" role="group" aria-label="UI Language">
+        <button type="button" class="lang-btn active" data-ui-lang="vi">VI</button>
+        <button type="button" class="lang-btn" data-ui-lang="en">EN</button>
+      </div>
+
+      <button type="button" class="btn-settings" id="open-settings-btn">
+        <span>⚙</span>
+        <span data-i18n="settings_btn">Cài đặt & Lịch sử</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- 3-Column Triptych Stage -->
+  <main class="triptych">
+    <!-- Left Column: Controls & Vibe -->
+    <aside class="chamber chamber-left">
+      <section class="panel-block">
+        <h2 class="panel-heading" data-i18n="mood_heading">Tâm Trạng & Vibe</h2>
+        <div class="mood-grid" id="mood-grid">
+          <button type="button" class="mood-btn active" data-mood="auto">
+            <span class="mood-icon">🌌</span>
+            <span class="mood-label" data-i18n="mood_auto">Tự Do Theo Gu</span>
+          </button>
+          <button type="button" class="mood-btn" data-mood="chill">
+            <span class="mood-icon">☕</span>
+            <span class="mood-label" data-i18n="mood_chill">Chill Đêm Khuya</span>
+          </button>
+          <button type="button" class="mood-btn" data-mood="focus">
+            <span class="mood-icon">📚</span>
+            <span class="mood-label" data-i18n="mood_focus">Tập Trung Học Bài</span>
+          </button>
+          <button type="button" class="mood-btn" data-mood="energetic">
+            <span class="mood-icon">⚡</span>
+            <span class="mood-label" data-i18n="mood_energetic">Năng Lượng & Sôi Động</span>
+          </button>
+          <button type="button" class="mood-btn" data-mood="indie">
+            <span class="mood-icon">🎸</span>
+            <span class="mood-label" data-i18n="mood_indie">Lofi / Indie</span>
+          </button>
+        </div>
+      </section>
+
+      <section class="panel-block">
+        <h2 class="panel-heading" data-i18n="dj_voice_heading">Giọng DJ & Ngôn Ngữ</h2>
+        <label class="field-label" for="voice-select" data-i18n="voice_label">Giọng đọc edge-tts</label>
+        <select id="voice-select" class="select-input"></select>
+
+        <label class="field-label" for="script-lang-select" data-i18n="script_lang_label">Ngôn ngữ lời dẫn</label>
+        <select id="script-lang-select" class="select-input">
+          <option value="vi">Tiếng Việt</option>
+          <option value="en">English</option>
+          <option value="bilingual">Song ngữ (Việt – Anh)</option>
+          <option value="it">Italiano (Luyện nghe)</option>
+        </select>
+      </section>
+
+      <section class="panel-block">
+        <h2 class="panel-heading" data-i18n="freq_heading">Tần Suất DJ Nói</h2>
+        <div class="segmented" id="freq-segmented">
+          <button type="button" class="seg-btn active" data-freq="every_track" data-i18n="freq_every">Mỗi bài</button>
+          <button type="button" class="seg-btn" data-freq="every_2_tracks" data-i18n="freq_two">Cách 1 bài</button>
+          <button type="button" class="seg-btn" data-freq="mood_change_only" data-i18n="freq_mood">Đổi vibe</button>
+        </div>
+
+        <h2 class="panel-heading mt-md" data-i18n="transition_heading">Chế Độ Chuyển Cảnh</h2>
+        <div class="mode-toggle" id="mode-toggle">
+          <button type="button" class="mode-btn active" data-mode="mode_a" data-i18n="mode_a">
+            Nói xong mới vào bài mới
+          </button>
+          <button type="button" class="mode-btn" data-mode="mode_b" data-i18n="mode_b">
+            Bơm dần bài mới khi DJ nói (70%)
+          </button>
+        </div>
+      </section>
+
+      <section class="panel-block stats-block">
+        <h2 class="panel-heading" data-i18n="stats_heading">Thống Kê Gu Nhạc</h2>
+        <div class="stats-row">
+          <div class="stat-card">
+            <span class="stat-value" id="stat-liked">0</span>
+            <span class="stat-label" data-i18n="stat_liked">Đã thích</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-value" id="stat-skipped">0</span>
+            <span class="stat-label" data-i18n="stat_skipped">Đã bỏ qua</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-value" id="stat-total">0</span>
+            <span class="stat-label" data-i18n="stat_total">Kho gu</span>
+          </div>
+        </div>
+      </section>
+    </aside>
+
+    <!-- Center Column: Main Stage -->
+    <section class="chamber chamber-center">
+      <!-- Autoplay Unlock Overlay -->
+      <div class="broadcast-overlay" id="broadcast-overlay">
+        <div class="overlay-crest">✦</div>
+        <h2 class="overlay-title" data-i18n="overlay_title">Sẵn Sàng Lên Sóng</h2>
+        <p class="overlay-desc" data-i18n="overlay_desc">
+          Nhấn để mở khóa âm thanh trình duyệt và để MaestroPulse bắt đầu dẫn dắt đài phát thanh riêng của bạn.
+        </p>
+        <button type="button" class="btn-start-broadcast" id="start-broadcast-btn">
+          <span>▶</span>
+          <span data-i18n="start_broadcast">Khởi động Đài DJ</span>
+        </button>
+      </div>
+
+      <!-- Now Playing Card -->
+      <div class="now-playing-card">
+        <div class="np-media">
+          <img
+            id="np-thumbnail"
+            class="np-thumb"
+            src="https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"
+            alt="Album Artwork"
+          />
+          <div class="yt-frame-wrap collapsed" id="yt-frame-wrap">
+            <div id="yt-player"></div>
+          </div>
+          <button type="button" class="btn-toggle-video" id="toggle-video-btn" data-i18n="toggle_video">
+            Hiện Video
+          </button>
+        </div>
+
+        <div class="np-meta">
+          <div class="np-badge-row">
+            <span class="badge badge-gold" id="np-source-badge">LIVE BROADCAST</span>
+            <span class="badge badge-violet" id="np-transition-badge">same_vibe</span>
+          </div>
+          <h2 class="np-title" id="np-title">MaestroPulse Salon</h2>
+          <p class="np-artist" id="np-artist" data-i18n="waiting_artist">Đang chờ tín hiệu mở màn...</p>
+
+          <!-- Progress & Transition Indicator -->
+          <div class="progress-wrap">
+            <div class="progress-times">
+              <span id="time-current">00:00</span>
+              <span class="transition-cue" id="transition-cue"></span>
+              <span id="time-total">00:00</span>
+            </div>
+            <div class="progress-bar">
+              <div class="progress-fill" id="progress-fill"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Live DJ Commentary Box -->
+      <div class="dj-box" id="dj-box">
+        <div class="dj-box-header">
+          <span class="dj-mic-pill" id="dj-mic-pill">🎙 MAESTRO ON AIR</span>
+          <span class="dj-status-text" id="dj-status-text" data-i18n="dj_standby">Đang chờ điểm chuyển cảnh</span>
+        </div>
+        <p class="dj-script-text" id="dj-script-text" data-i18n="dj_welcome_script">
+          “Chào mừng bạn đến với MaestroPulse. Khi giai điệu hiện tại lắng xuống, tôi sẽ dẫn lối sang bản nhạc tiếp theo.”
+        </p>
+      </div>
+
+      <!-- Playback & Feedback Controls -->
+      <div class="controls-bar">
+        <button type="button" class="ctrl-btn ctrl-feedback" id="like-btn" title="Like">
+          <span>♥</span>
+          <span data-i18n="btn_like">Thích</span>
+        </button>
+
+        <button type="button" class="ctrl-btn ctrl-play" id="play-pause-btn" title="Play / Pause">
+          <span id="play-pause-icon">▶</span>
+        </button>
+
+        <button type="button" class="ctrl-btn ctrl-feedback" id="skip-btn" title="Skip">
+          <span>⏭</span>
+          <span data-i18n="btn_skip">Skip bài</span>
+        </button>
+      </div>
+
+      <div class="volume-row">
+        <span class="vol-icon">🔊</span>
+        <input type="range" id="volume-slider" min="0" max="100" value="100" />
+        <span class="vol-readout" id="vol-readout">100%</span>
+      </div>
+
+      <!-- Audio Visualizer -->
+      <div class="visualizer" id="visualizer" aria-hidden="true">
+        <span></span><span></span><span></span><span></span><span></span>
+        <span></span><span></span><span></span><span></span><span></span>
+        <span></span><span></span><span></span><span></span><span></span>
+        <span></span><span></span><span></span><span></span><span></span>
+      </div>
+
+      <audio id="dj-voice-player" preload="auto"></audio>
+    </section>
+
+    <!-- Right Column: Paired Queue -->
+    <aside class="chamber chamber-right">
+      <div class="queue-header">
+        <h2 class="panel-heading" data-i18n="queue_heading">Hàng Đợi Đã Bắt Cặp</h2>
+        <span class="queue-pill" id="queue-count-pill">0</span>
+      </div>
+      <div class="queue-list" id="queue-list">
+        <p class="queue-empty" data-i18n="queue_empty">Hàng đợi sẽ tự động nạp 5 bài hát kèm lời dẫn...</p>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Settings & History Import Modal -->
+  <div class="modal-backdrop hidden" id="settings-modal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 class="modal-title" data-i18n="modal_title">Cài Đặt & Nhập Gu Nhạc</h2>
+        <button type="button" class="modal-close" id="close-settings-btn">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="modal-section">
+          <label class="field-label" for="api-key-input" data-i18n="api_key_label">
+            Gemini Cloud API Key (Miễn phí tại Google AI Studio)
+          </label>
+          <div class="input-row">
+            <input
+              type="password"
+              id="api-key-input"
+              class="text-input"
+              placeholder="AIzaSy..."
+              autocomplete="off"
+            />
+            <button type="button" class="btn-primary" id="save-api-key-btn" data-i18n="save_btn">Lưu</button>
+          </div>
+          <p class="helper-text" id="api-key-status"></p>
+        </div>
+
+        <div class="modal-section">
+          <label class="field-label" for="quick-seed-input" data-i18n="seed_label">
+            Quick Seed (Nhập 3–5 nghệ sĩ hoặc bài hát, mỗi dòng 1 mục)
+          </label>
+          <textarea
+            id="quick-seed-input"
+            class="textarea-input"
+            rows="3"
+            placeholder="Vũ. - Lạ Lùng&#10;Hoàng Dũng&#10;Ludovico Einaudi - Experience"
+          ></textarea>
+          <button type="button" class="btn-secondary mt-sm" id="seed-submit-btn" data-i18n="seed_btn">
+            Gieo Hạt Gu Nhạc
+          </button>
+        </div>
+
+        <div class="modal-section">
+          <label class="field-label" for="takeout-file-input" data-i18n="takeout_label">
+            Import Google Takeout (watch-history.json / search-history.json / .txt)
+          </label>
+          <div class="input-row">
+            <input type="file" id="takeout-file-input" accept=".json,.txt" class="file-input" />
+            <button type="button" class="btn-secondary" id="import-file-btn" data-i18n="import_btn">
+              Phân Tích & Lưu
+            </button>
+          </div>
+          <p class="helper-text" id="import-status"></p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://www.youtube.com/iframe_api"></script>
+  <script src="/js/api.js"></script>
+  <script src="/js/player.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>
