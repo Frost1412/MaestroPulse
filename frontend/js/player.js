@@ -1,6 +1,16 @@
 /**
  * MaestroPulse YouTube IFrame Conductor & 250ms Transition Loop
+ *
+ * Invariants that keep transitions safe:
+ *  - Every DJ voice-over / fallback timer belongs to a `transitionId`. Starting a new
+ *    track, skipping, or hitting an error bumps the id, so stale handlers become no-ops.
+ *  - The tick loop and ENDED handler only act on the video that is actually the
+ *    current track (guards against stale YouTube state right after loadVideoById).
+ *  - The next track is only cued once the DJ has finished speaking (Mode A), or at 70%
+ *    of the DJ audio with the music held low until the DJ is done (Mode B).
  */
+const DJ_SAFETY_TIMEOUT_MS = 30000;
+
 class MaestroPlayer {
   constructor(callbacks) {
     this.callbacks = callbacks || {};
@@ -12,6 +22,9 @@ class MaestroPlayer {
 
     this.isTransitioning = false;
     this.earlyCueTriggered = false;
+    this.djSpeaking = false;
+    this.transitionId = 0;
+    this.fallbackTimer = null;
     this.tickInterval = null;
     this.volumeRampInterval = null;
     this.currentTrack = null;
@@ -58,20 +71,78 @@ class MaestroPlayer {
   }
 
   unlockAudio() {
-    if (this.djAudio) {
-      // Load a tiny silent WAV so Chromium truly unlocks HTML5 <audio> on user gesture
-      this.djAudio.src =
-        "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
-      this.djAudio.muted = true;
-      this.djAudio.play().then(() => {
+    if (!this.djAudio) return;
+    // Tiny silent WAV so Chromium truly unlocks HTML5 <audio> on a user gesture
+    this.djAudio.src =
+      "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+    this.djAudio.muted = true;
+    this.djAudio
+      .play()
+      .then(() => {
         this.djAudio.pause();
         this.djAudio.currentTime = 0;
         this.djAudio.muted = false;
-      }).catch(() => {
+      })
+      .catch(() => {
         this.djAudio.muted = false;
       });
+  }
+
+  // ---------------------------------------------------------------- DJ voice
+
+  _speak(item, id, { onEarlyCue = null, onDone }) {
+    const audio = this.djAudio;
+    this.djSpeaking = true;
+    if (this.callbacks.onDjSpeakStart) this.callbacks.onDjSpeakStart(item);
+
+    let finished = false;
+    const finish = () => {
+      if (finished || id !== this.transitionId) return;
+      finished = true;
+      this._finishSpeaking();
+      onDone();
+    };
+
+    audio.onended = finish;
+    audio.onerror = finish;
+    audio.ontimeupdate = onEarlyCue
+      ? () => {
+          if (
+            id === this.transitionId &&
+            !this.earlyCueTriggered &&
+            audio.duration > 0 &&
+            audio.currentTime / audio.duration >= 0.7
+          ) {
+            this.earlyCueTriggered = true;
+            onEarlyCue();
+          }
+        }
+      : null;
+
+    audio.src = item.dj_audio_url;
+    audio.currentTime = 0;
+    audio.play().catch(finish);
+
+    this._clearFallbackTimer();
+    this.fallbackTimer = setTimeout(finish, DJ_SAFETY_TIMEOUT_MS);
+  }
+
+  _finishSpeaking() {
+    this._clearFallbackTimer();
+    if (this.djSpeaking) {
+      this.djSpeaking = false;
+      if (this.callbacks.onDjSpeakEnd) this.callbacks.onDjSpeakEnd();
     }
   }
+
+  _clearFallbackTimer() {
+    if (this.fallbackTimer) {
+      clearTimeout(this.fallbackTimer);
+      this.fallbackTimer = null;
+    }
+  }
+
+  // ---------------------------------------------------------------- playback
 
   playOpeningBroadcast(firstItem) {
     if (!firstItem || !firstItem.track) return;
@@ -82,34 +153,19 @@ class MaestroPlayer {
 
     const introVol = Math.min(20, this.masterVolume);
     this.playTrack(firstItem, introVol);
+    const id = ++this.transitionId;
     this.isTransitioning = true;
 
-    if (this.callbacks.onDjSpeakStart) {
-      this.callbacks.onDjSpeakStart(firstItem);
-    }
-
-    this.djAudio.src = firstItem.dj_audio_url;
-    this.djAudio.currentTime = 0;
-    this.djAudio.ontimeupdate = null;
-    this.djAudio.onended = () => {
-      if (this.callbacks.onDjSpeakEnd) {
-        this.callbacks.onDjSpeakEnd();
-      }
-      this.isTransitioning = false;
-      this._rampVolume(introVol, this.masterVolume, 1500, false);
-    };
-    this.djAudio.play().catch((err) => {
-      console.warn("Opening DJ audio play failed:", err);
-      if (this.callbacks.onDjSpeakEnd) this.callbacks.onDjSpeakEnd();
-      this.isTransitioning = false;
-      this._rampVolume(introVol, this.masterVolume, 800, false);
+    this._speak(firstItem, id, {
+      onDone: () => {
+        this.isTransitioning = false;
+        this._rampVolume(introVol, this.masterVolume, 1500, false);
+      },
     });
   }
 
   triggerTransitionNow() {
-    if (!this.isTransitioning) {
-      this._beginTransition();
-    }
+    if (!this.isTransitioning) this._beginTransition();
   }
 
   setMasterVolume(vol) {
@@ -126,11 +182,18 @@ class MaestroPlayer {
     this.transitionMode = mode === "mode_b" ? "mode_b" : "mode_a";
   }
 
-  playTrack(trackItem, initialVolume = null) {
+  /**
+   * Load and play a track. Unless `keepTransition` is set (Mode B early cue), this
+   * also tears down any in-flight DJ voice-over / transition so nothing stale can
+   * fire afterwards (skip, error recovery, normal advance).
+   */
+  playTrack(trackItem, initialVolume = null, keepTransition = false) {
     if (!trackItem || !trackItem.track) return;
-    this._clearVolumeRamp();
-    this.isTransitioning = false;
-    this.earlyCueTriggered = false;
+    if (keepTransition) {
+      this._clearVolumeRamp();
+    } else {
+      this.cancelTransition();
+    }
     this.currentTrack = trackItem.track;
 
     const targetVol = initialVolume !== null ? initialVolume : this.masterVolume;
@@ -161,26 +224,46 @@ class MaestroPlayer {
   }
 
   cancelTransition() {
+    this.transitionId += 1;
     this._clearVolumeRamp();
+    this._clearFallbackTimer();
     this.isTransitioning = false;
     this.earlyCueTriggered = false;
     if (this.djAudio) {
-      this.djAudio.pause();
-      this.djAudio.currentTime = 0;
       this.djAudio.onended = null;
+      this.djAudio.onerror = null;
       this.djAudio.ontimeupdate = null;
+      this.djAudio.pause();
+      try {
+        this.djAudio.currentTime = 0;
+      } catch (_) {
+        /* ignore */
+      }
+    }
+    if (this.djSpeaking) {
+      this.djSpeaking = false;
+      if (this.callbacks.onDjSpeakEnd) this.callbacks.onDjSpeakEnd();
     }
   }
+
+  // -------------------------------------------------------------- tick loop
 
   _startLoop() {
     if (this.tickInterval) clearInterval(this.tickInterval);
     this.tickInterval = setInterval(() => this._tick(), 250);
   }
 
+  /** True only when the iframe is really showing the track we think is current. */
+  _isCurrentVideoLoaded() {
+    if (!this.currentTrack || !this.ytPlayer.getVideoData) return true;
+    const data = this.ytPlayer.getVideoData();
+    return !data || !data.video_id || data.video_id === this.currentTrack.video_id;
+  }
+
   _tick() {
     if (!this.ytReady || !this.ytPlayer.getPlayerState) return;
-    const state = this.ytPlayer.getPlayerState();
-    if (state !== YT.PlayerState.PLAYING) return;
+    if (this.ytPlayer.getPlayerState() !== YT.PlayerState.PLAYING) return;
+    if (!this._isCurrentVideoLoaded()) return;
 
     const duration = this.ytPlayer.getDuration() || 0;
     const current = this.ytPlayer.getCurrentTime() || 0;
@@ -195,72 +278,59 @@ class MaestroPlayer {
     }
   }
 
+  // ------------------------------------------------------------ transitions
+
   _beginTransition() {
     const nextItem = this.callbacks.peekNextTrack ? this.callbacks.peekNextTrack() : null;
-    if (!nextItem) return;
+    if (!nextItem) {
+      if (this.callbacks.onQueueEmpty) this.callbacks.onQueueEmpty();
+      return;
+    }
 
+    const id = ++this.transitionId;
     this.isTransitioning = true;
     this.earlyCueTriggered = false;
 
-    const dimTarget = Math.min(22, this.masterVolume);
-    this._rampVolume(this.masterVolume, dimTarget, 1500, true);
+    this._rampVolume(this.masterVolume, Math.min(22, this.masterVolume), 1500, true);
 
     if (nextItem.dj_audio_url && this.djAudio) {
-      if (this.callbacks.onDjSpeakStart) {
-        this.callbacks.onDjSpeakStart(nextItem);
-      }
-
-      this.djAudio.src = nextItem.dj_audio_url;
-      this.djAudio.currentTime = 0;
-
-      this.djAudio.ontimeupdate = () => {
-        if (
-          this.transitionMode === "mode_b" &&
-          !this.earlyCueTriggered &&
-          this.djAudio.duration > 0 &&
-          this.djAudio.currentTime / this.djAudio.duration >= 0.7
-        ) {
-          this.earlyCueTriggered = true;
-          this._advanceToNext(15);
-        }
-      };
-
-      this.djAudio.onended = () => {
-        if (this.callbacks.onDjSpeakEnd) {
-          this.callbacks.onDjSpeakEnd();
-        }
-        if (this.transitionMode === "mode_a" || !this.earlyCueTriggered) {
-          this._advanceToNext(25);
-        } else {
-          this._rampVolume(15, this.masterVolume, 1500, false);
-          this.isTransitioning = false;
-        }
-      };
-
-      this.djAudio.play().catch(() => {
-        if (this.callbacks.onDjSpeakEnd) this.callbacks.onDjSpeakEnd();
-        this._advanceToNext(25);
+      const modeB = this.transitionMode === "mode_b";
+      this._speak(nextItem, id, {
+        onEarlyCue: modeB ? () => this._advanceToNext(15, true) : null,
+        onDone: () => {
+          if (this.earlyCueTriggered) {
+            // Next track already playing quietly under the voice: now bring it up.
+            this.isTransitioning = false;
+            this._rampVolume(15, this.masterVolume, 1500, false);
+          } else {
+            this._advanceToNext(25, false);
+          }
+        },
       });
     } else {
-      // No DJ commentary for this track based on frequency setting
-      setTimeout(() => {
-        if (this.isTransitioning) {
-          this._advanceToNext(25);
+      // No DJ commentary for this track (frequency setting): short dim, then advance.
+      this._clearFallbackTimer();
+      this.fallbackTimer = setTimeout(() => {
+        if (id === this.transitionId && this.isTransitioning) {
+          this._advanceToNext(25, false);
         }
       }, 1500);
     }
   }
 
-  _advanceToNext(startVol) {
+  _advanceToNext(startVol, keepTransition) {
     const nextItem = this.callbacks.consumeNextTrack ? this.callbacks.consumeNextTrack() : null;
     if (!nextItem) {
-      this.isTransitioning = false;
+      this.cancelTransition();
       this._rampVolume(startVol, this.masterVolume, 1200, false);
+      if (this.callbacks.onQueueEmpty) this.callbacks.onQueueEmpty();
       return;
     }
 
-    this.playTrack(nextItem, startVol);
-    this._rampVolume(startVol, this.masterVolume, 1500, false);
+    this.playTrack(nextItem, startVol, keepTransition);
+    if (!keepTransition) {
+      this._rampVolume(startVol, this.masterVolume, 1500, false);
+    }
   }
 
   _rampVolume(fromVol, toVol, durationMs, isDimming) {
@@ -273,15 +343,9 @@ class MaestroPlayer {
       currentStep += 1;
       const ratio = Math.min(1, currentStep / steps);
       const nextVol = Math.round(fromVol + (toVol - fromVol) * ratio);
-      if (this.ytReady) {
-        this.ytPlayer.setVolume(nextVol);
-      }
-      if (this.callbacks.onVolumeChange) {
-        this.callbacks.onVolumeChange(nextVol, isDimming);
-      }
-      if (currentStep >= steps) {
-        this._clearVolumeRamp();
-      }
+      if (this.ytReady) this.ytPlayer.setVolume(nextVol);
+      if (this.callbacks.onVolumeChange) this.callbacks.onVolumeChange(nextVol, isDimming);
+      if (currentStep >= steps) this._clearVolumeRamp();
     }, stepMs);
   }
 
@@ -292,34 +356,27 @@ class MaestroPlayer {
     }
   }
 
+  // ----------------------------------------------------------- YouTube events
+
   _handleStateChange(event) {
     const isPlaying = event.data === YT.PlayerState.PLAYING;
-    if (this.callbacks.onPlayStateChange) {
-      this.callbacks.onPlayStateChange(isPlaying);
-    }
+    if (this.callbacks.onPlayStateChange) this.callbacks.onPlayStateChange(isPlaying);
 
-    // Edge case: video ended early before 7.5s transition completed
-    if (event.data === YT.PlayerState.ENDED) {
-      this._clearVolumeRamp();
-      if (this.djAudio && !this.djAudio.paused && !this.djAudio.ended) {
-        // Let DJ finish speaking, then advance
-        return;
-      }
-      if (!this.isTransitioning) {
-        this._beginTransition();
-        return;
-      }
-      this.isTransitioning = false;
-      this._advanceToNext(25);
-    }
+    if (event.data !== YT.PlayerState.ENDED) return;
+    // Ignore a stale ENDED from a video we already replaced.
+    if (!this._isCurrentVideoLoaded()) return;
+
+    // Transition already running (DJ speaking, or short dim timer): it will advance.
+    if (this.isTransitioning) return;
+
+    // Video ended before the 7.5s window triggered (short track / seek to end).
+    this._beginTransition();
   }
 
   _handleError(event) {
-    // 100 = not found, 101/150 = embed blocked
+    // 2 = bad id, 5 = html5 error, 100 = not found, 101/150 = embed blocked
     const badId = this.currentTrack ? this.currentTrack.video_id : null;
     this.cancelTransition();
-    if (this.callbacks.onVideoError) {
-      this.callbacks.onVideoError(badId, event.data);
-    }
+    if (this.callbacks.onVideoError) this.callbacks.onVideoError(badId, event.data);
   }
 }

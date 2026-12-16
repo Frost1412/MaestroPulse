@@ -336,6 +336,27 @@ function consumeNextTrack() {
   return next;
 }
 
+/**
+ * Play the next queued track right now (used by skip, error recovery and an empty queue).
+ * If the queue is empty it waits for a fresh batch. Guarded so overlapping calls
+ * (double-click on Skip, error + empty-queue at once) can never skip two tracks.
+ */
+let advancing = false;
+async function playNextNow() {
+  if (advancing) return;
+  advancing = true;
+  try {
+    let next = consumeNextTrack();
+    if (!next) {
+      await prefetchQueueIfNeeded(true);
+      next = consumeNextTrack();
+    }
+    if (next) player.playTrack(next);
+  } finally {
+    advancing = false;
+  }
+}
+
 const player = new MaestroPlayer({
   onTrackStarted(item) {
     state.currentItem = item;
@@ -409,20 +430,16 @@ const player = new MaestroPlayer({
     els.visualizer.classList.toggle("active", isPlaying);
   },
 
-  async onVideoError(badVideoId) {
-    els.djBox.classList.remove("speaking");
-    els.djStatus.textContent = I18N[state.uiLang].dj_standby;
+  onVideoError(badVideoId) {
     if (badVideoId) {
-      await MaestroAPI.reportError(badVideoId);
+      MaestroAPI.reportError(badVideoId);
     }
-    let next = consumeNextTrack();
-    if (!next) {
-      await prefetchQueueIfNeeded(true);
-      next = consumeNextTrack();
-    }
-    if (next) {
-      player.playTrack(next);
-    }
+    playNextNow();
+  },
+
+  onQueueEmpty() {
+    // Queue ran dry right when a transition was due: wait for a batch, then continue.
+    if (state.started) playNextNow();
   },
 });
 
@@ -521,13 +538,16 @@ els.likeBtn.addEventListener("click", async () => {
   updateStatsUI(res.stats);
 });
 
-els.skipBtn.addEventListener("click", async () => {
-  if (!state.currentItem) return;
+els.skipBtn.addEventListener("click", () => {
+  if (!state.currentItem || advancing) return;
   const t = state.currentItem.track;
   const elapsed = player.getElapsedSeconds();
-  player.cancelTransition();
 
-  const res = await MaestroAPI.sendFeedback({
+  // Stop any DJ voice / transition immediately, then move on without waiting on the network.
+  player.cancelTransition();
+  playNextNow();
+
+  MaestroAPI.sendFeedback({
     videoId: t.video_id,
     action: "skip",
     elapsedSeconds: elapsed,
@@ -535,15 +555,9 @@ els.skipBtn.addEventListener("click", async () => {
     artist: t.artist,
     mood: state.config.mood,
     language: state.config.language,
-  });
-  updateStatsUI(res.stats);
-
-  let next = consumeNextTrack();
-  if (!next) {
-    await prefetchQueueIfNeeded(true);
-    next = consumeNextTrack();
-  }
-  if (next) player.playTrack(next);
+  })
+    .then((res) => updateStatsUI(res.stats))
+    .catch(() => {});
 });
 
 els.djCueBtn.addEventListener("click", () => {
