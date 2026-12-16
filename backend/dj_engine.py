@@ -11,7 +11,7 @@ from google import genai
 from google.genai import types
 
 from backend.config import GEMINI_MODELS, MOOD_PRESETS
-from backend.taste_store import get_stats, pick_fallback_tracks
+from backend.taste_store import get_stats, pick_fallback_tracks, pick_user_taste_tracks
 
 logger = logging.getLogger(__name__)
 
@@ -171,16 +171,51 @@ def _format_fallback_script(
     )
 
 
-def _generate_fallback_sequence(
+def _build_strict_taste_prompt(
+    language: str,
+    current_track: dict[str, Any] | None,
+    allowed_tracks: list[dict[str, Any]],
+) -> str:
+    anchor = (
+        f"{current_track.get('title')} - {current_track.get('artist')}"
+        if current_track and current_track.get("title")
+        else "Opening of the broadcast"
+    )
+    track_list = [{"title": t["title"], "artist": t["artist"]} for t in allowed_tracks]
+
+    return f"""You are MaestroPulse, an opulent yet modern AI radio conductor.
+The listener selected "Nghe Theo Gu" (Personal Taste Only). You MUST use ONLY the songs in the Allowed Tracks list below—do NOT invent, substitute, or add any external songs.
+
+Context:
+- Anchor (Currently Playing): {anchor}
+- Allowed Tracks (USE ONLY THESE): {json.dumps(track_list, ensure_ascii=False)}
+- Language Style: {LANGUAGE_INSTRUCTIONS.get(language, LANGUAGE_INSTRUCTIONS['vi'])}
+
+Constraints:
+1. Return valid JSON matching this exact schema, containing all {len(track_list)} songs from Allowed Tracks:
+{{
+  "batch_mood": "auto",
+  "sequence": [
+    {{
+      "from_track": {{"title": "...", "artist": "..."}},
+      "to_track": {{"title": "...", "artist": "..."}},
+      "transition_type": "same_vibe" | "mood_shift" | "throwback" | "discovery",
+      "dj_script": "..."
+    }}
+  ]
+}}
+2. Each `dj_script` MUST be 1 to 2 short sentences (15-30 words, ~5 to 7.5 seconds spoken).
+3. Reference both the departing track and the arriving track naturally."""
+
+
+def _build_sequence_from_tracks(
+    tracks: list[dict[str, Any]],
     mood: str,
     language: str,
     current_track: dict[str, Any] | None,
-    batch_size: int,
-    exclude_titles: set[str],
+    source: str = "fallback",
 ) -> dict[str, Any]:
-    tracks = pick_fallback_tracks(mood=mood, count=batch_size, exclude_titles=exclude_titles)
     sequence: list[dict[str, Any]] = []
-
     opening_titles = {
         "vi": "giai điệu mở màn",
         "en": "the opening curtain",
@@ -218,7 +253,18 @@ def _generate_fallback_sequence(
         )
         prev = to_track
 
-    return {"batch_mood": mood, "sequence": sequence, "source": "fallback"}
+    return {"batch_mood": mood, "sequence": sequence, "source": source}
+
+
+def _generate_fallback_sequence(
+    mood: str,
+    language: str,
+    current_track: dict[str, Any] | None,
+    batch_size: int,
+    exclude_titles: set[str],
+) -> dict[str, Any]:
+    tracks = pick_fallback_tracks(mood=mood, count=batch_size, exclude_titles=exclude_titles)
+    return _build_sequence_from_tracks(tracks, mood, language, current_track, source="fallback")
 
 
 def generate_dj_batch(
@@ -235,20 +281,40 @@ def generate_dj_batch(
     if current_track and current_track.get("title"):
         excluded_set.add(current_track["title"].lower())
 
+    strict_taste_tracks: list[dict[str, Any]] = []
+    if mood == "auto":
+        strict_taste_tracks = pick_user_taste_tracks(
+            count=batch_size,
+            exclude_titles=excluded_set,
+        )
+
     if not api_key:
+        if strict_taste_tracks:
+            return _build_sequence_from_tracks(
+                strict_taste_tracks, mood, language, current_track, source="taste_archive"
+            )
         return _generate_fallback_sequence(
             mood, language, current_track, batch_size, excluded_set
         )
 
-    stats = get_stats()
-    prompt = _build_dj_prompt(
-        mood=mood,
-        language=language,
-        current_track=current_track,
-        batch_size=batch_size,
-        stats=stats,
-        exclude_titles=excluded_list,
-    )
+    if strict_taste_tracks:
+        prompt = _build_strict_taste_prompt(
+            language=language,
+            current_track=current_track,
+            allowed_tracks=strict_taste_tracks,
+        )
+        allowed_titles = {t["title"].strip().lower() for t in strict_taste_tracks}
+    else:
+        stats = get_stats()
+        prompt = _build_dj_prompt(
+            mood=mood,
+            language=language,
+            current_track=current_track,
+            batch_size=batch_size,
+            stats=stats,
+            exclude_titles=excluded_list,
+        )
+        allowed_titles = None
 
     client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=12000))
     for model_name in GEMINI_MODELS:
@@ -268,7 +334,10 @@ def generate_dj_batch(
                 for item in sequence[:batch_size]:
                     to_t = item.get("to_track") or {}
                     from_t = item.get("from_track") or {}
-                    if not to_t.get("title"):
+                    title_str = (to_t.get("title") or "").strip()
+                    if not title_str:
+                        continue
+                    if allowed_titles is not None and title_str.lower() not in allowed_titles:
                         continue
                     t_type = item.get("transition_type", "same_vibe")
                     if t_type not in TRANSITION_TYPES:
@@ -283,7 +352,7 @@ def generate_dj_batch(
                                 "artist": from_t.get("artist", ""),
                             },
                             "to_track": {
-                                "title": to_t.get("title", ""),
+                                "title": title_str,
                                 "artist": to_t.get("artist", ""),
                             },
                             "transition_type": t_type,
@@ -299,6 +368,10 @@ def generate_dj_batch(
         except Exception as exc:
             logger.warning("Gemini DJ batch failed (%s): %s", model_name, exc)
 
+    if strict_taste_tracks:
+        return _build_sequence_from_tracks(
+            strict_taste_tracks, mood, language, current_track, source="taste_archive"
+        )
     return _generate_fallback_sequence(
         mood, language, current_track, batch_size, excluded_set
     )

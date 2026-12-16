@@ -542,6 +542,54 @@ def get_stats() -> dict[str, Any]:
     }
 
 
+def pick_user_taste_tracks(
+    count: int = 5,
+    exclude_titles: set[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Select tracks strictly from the user's own taste_db.json (no STARTER_CATALOG)."""
+    db = load_taste_db()
+    recent_ids = set(db.get("recent_track_ids", []))
+    disliked = {a.lower() for a in db.get("disliked_artists", [])}
+    excluded = {t.lower() for t in (exclude_titles or set())}
+
+    def _collect(ignore_recent: bool) -> list[dict[str, Any]]:
+        items: list[dict[str, Any]] = []
+        for vid, info in db.get("tracks", {}).items():
+            if info.get("embed_blocked"):
+                continue
+            if not ignore_recent and vid in recent_ids:
+                continue
+            if info.get("artist", "").lower() in disliked:
+                continue
+            if info.get("title", "").lower() in excluded:
+                continue
+            items.append(
+                {
+                    "title": info["title"],
+                    "artist": info["artist"],
+                    "mood": info.get("mood", "auto"),
+                    "language": info.get("language", "vi"),
+                    "liked": info.get("liked", False),
+                    "play_count": info.get("play_count", 0),
+                    "score": info.get("score", 1),
+                }
+            )
+        return items
+
+    pool = _collect(ignore_recent=False)
+    if len(pool) < count:
+        pool = _collect(ignore_recent=True)
+
+    if not pool:
+        return []
+
+    random.shuffle(pool)
+    pool.sort(key=lambda t: (t.get("liked", False), t.get("score", 1)), reverse=True)
+    top_slice = pool[: max(count * 3, count)]
+    random.shuffle(top_slice)
+    return top_slice[:count]
+
+
 def pick_fallback_tracks(
     mood: str = "auto",
     count: int = 5,
