@@ -197,6 +197,7 @@ class MaestroPlayer {
     this.currentTrack = trackItem.track;
 
     const targetVol = initialVolume !== null ? initialVolume : this.masterVolume;
+    if (this.callbacks.onVolumeChange) this.callbacks.onVolumeChange(targetVol, false);
     if (this.ytReady) {
       this.ytPlayer.setVolume(targetVol);
       this.ytPlayer.loadVideoById(trackItem.track.video_id);

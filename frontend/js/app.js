@@ -434,6 +434,13 @@ const player = new MaestroPlayer({
     if (badVideoId) {
       MaestroAPI.reportError(badVideoId);
     }
+    // Same song, different upload: retry an alternate before giving up on the track.
+    const cur = state.currentItem;
+    if (cur && cur.track.video_id === badVideoId && cur.track.alternates?.length) {
+      cur.track.video_id = cur.track.alternates.shift();
+      player.playTrack(cur, null, false);
+      return;
+    }
     playNextNow();
   },
 

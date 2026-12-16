@@ -92,10 +92,11 @@ def _is_embeddable(video_id: str) -> bool:
         return True
 
 
-def _pick_embeddable(
+def _rank_candidates(
     candidates: list[dict[str, Any]],
     blocked: set[str],
-) -> dict[str, Any] | None:
+) -> list[dict[str, Any]]:
+    """Deduplicate, drop blocked ids, and rank candidates best-first."""
     seen: set[str] = set()
     valid = []
     for item in candidates:
@@ -104,15 +105,11 @@ def _pick_embeddable(
             continue
         seen.add(vid)
         valid.append(item)
-
-    if not valid:
-        return None
-
     valid.sort(key=_score_candidate, reverse=True)
-    for candidate in valid[:3]:
-        if _is_embeddable(candidate["videoId"]):
-            return candidate
-    return None
+    return valid
+
+
+MAX_ALTERNATES = 3
 
 
 def resolve_track(
@@ -120,27 +117,38 @@ def resolve_track(
     artist: str = "",
     blocked_ids: set[str] | None = None,
 ) -> dict[str, Any] | None:
-    """Resolve a track title/artist to a clean, embed-friendly YouTube Music videoId."""
+    """Resolve a track to a playable videoId, plus alternate videoIds of the same song.
+
+    YouTube cannot tell us ahead of time whether an iframe embed will play (labels often
+    report "embeddable" but the player still answers Error 101/150). So the frontend gets
+    a few ranked alternates and retries the SAME song before giving up on it.
+    """
     blocked = blocked_ids or set()
     query = f"{title} {artist}".strip()
     if not query:
         return None
 
     client = _get_client()
-    chosen: dict[str, Any] | None = None
+    ranked: list[dict[str, Any]] = []
 
     for search_filter, limit in (("videos", 6), ("songs", 4)):
         try:
             results = client.search(query, filter=search_filter, limit=limit)
             if results:
-                chosen = _pick_embeddable(results, blocked)
-                if chosen:
-                    break
+                ranked.extend(results)
         except Exception as exc:
             logger.warning("ytmusicapi search failed (%s) for '%s': %s", search_filter, query, exc)
 
-    if not chosen:
+    ranked = _rank_candidates(ranked, blocked)
+    if not ranked:
         return None
+
+    chosen = ranked[0]
+    for candidate in ranked[:3]:
+        if _is_embeddable(candidate["videoId"]):
+            chosen = candidate
+            break
+    alternates = [c["videoId"] for c in ranked if c["videoId"] != chosen["videoId"]][:MAX_ALTERNATES]
 
     video_id = chosen["videoId"]
     duration_str = chosen.get("duration") or ""
@@ -148,6 +156,7 @@ def resolve_track(
 
     return {
         "video_id": video_id,
+        "alternates": alternates,
         "title": chosen.get("title") or title,
         "artist": _extract_artist(chosen, artist or "Unknown Artist"),
         "duration": duration_str,
