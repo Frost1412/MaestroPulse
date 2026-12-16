@@ -169,6 +169,16 @@ MaestroPulse/
    ```
    Open `http://127.0.0.1:5000` in your browser and click **Start Broadcast**.
 
+### 🎙️ Optional: Ultra-Natural Human DJ Voice (ElevenLabs)
+
+By default the Maestro speaks through free Microsoft Edge neural voices. For a far more human, radio-host timbre:
+
+1. Create a free account at [elevenlabs.io](https://elevenlabs.io/) and copy your API key.
+2. In MaestroPulse, open **Settings & Archive** ➔ paste it into **ElevenLabs API Key** ➔ **Save**.
+3. In the left column, set **TTS Voice Model** to `Auto` or `ElevenLabs` and pick a voice (George, Sarah, Adam, Rachel, Liam).
+
+> If the key is missing, invalid, or out of quota, the broadcast automatically falls back to Edge TTS—the show never goes silent.
+
 ### 📥 How to Import Your YouTube History (Google Takeout)
 
 To personalize MaestroPulse with your real YouTube & YouTube Music listening history:
