@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from flask import Flask, jsonify, request, send_from_directory
@@ -109,17 +110,24 @@ def api_batch() -> Any:
     )
 
     blocked_ids = get_blocked_ids()
-    resolved_items: list[dict[str, Any]] = []
-    scripts_to_synthesize: list[str] = []
-    script_indices: list[int] = []
+    sequence = batch_result.get("sequence", [])
 
-    for idx, seq_item in enumerate(batch_result.get("sequence", [])):
+    def _resolve_seq_item(seq_item: dict[str, Any]) -> dict[str, Any] | None:
         to_track = seq_item.get("to_track", {})
-        resolved = resolve_track(
+        return resolve_track(
             title=to_track.get("title", ""),
             artist=to_track.get("artist", ""),
             blocked_ids=blocked_ids,
         )
+
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        resolved_list = list(pool.map(_resolve_seq_item, sequence))
+
+    resolved_items: list[dict[str, Any]] = []
+    scripts_to_synthesize: list[str] = []
+    script_indices: list[int] = []
+
+    for idx, (seq_item, resolved) in enumerate(zip(sequence, resolved_list)):
         if not resolved:
             continue
 

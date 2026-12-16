@@ -35,6 +35,7 @@ const I18N = {
     dj_welcome_script: "“Chào mừng bạn đến với MaestroPulse. Khi giai điệu hiện tại lắng xuống, tôi sẽ dẫn lối sang bản nhạc tiếp theo.”",
     btn_like: "Thích",
     btn_skip: "Skip bài",
+    btn_dj_cue: "Chuyển cùng DJ",
     queue_heading: "Hàng Đợi Đã Bắt Cặp",
     queue_empty: "Hàng đợi sẽ tự động nạp 5 bài hát kèm lời dẫn...",
     modal_title: "Cài Đặt & Nhập Gu Nhạc",
@@ -85,6 +86,7 @@ const I18N = {
     dj_welcome_script: "“Welcome to MaestroPulse. As each movement fades, I shall usher in the next.”",
     btn_like: "Like",
     btn_skip: "Skip",
+    btn_dj_cue: "DJ Transition",
     queue_heading: "Paired Queue",
     queue_empty: "5 curated tracks with pre-rendered voiceovers will appear here...",
     modal_title: "Settings & Taste Import",
@@ -152,6 +154,7 @@ const els = {
   playPauseIcon: document.getElementById("play-pause-icon"),
   likeBtn: document.getElementById("like-btn"),
   skipBtn: document.getElementById("skip-btn"),
+  djCueBtn: document.getElementById("dj-cue-btn"),
   volumeSlider: document.getElementById("volume-slider"),
   volReadout: document.getElementById("vol-readout"),
   visualizer: document.getElementById("visualizer"),
@@ -432,7 +435,7 @@ els.startBtn.addEventListener("click", async () => {
   await prefetchQueueIfNeeded(true);
   const first = consumeNextTrack();
   if (first) {
-    player.playTrack(first);
+    player.playOpeningBroadcast(first);
   }
 });
 
@@ -478,6 +481,11 @@ els.skipBtn.addEventListener("click", async () => {
     next = consumeNextTrack();
   }
   if (next) player.playTrack(next);
+});
+
+els.djCueBtn.addEventListener("click", () => {
+  if (!state.currentItem) return;
+  player.triggerTransitionNow();
 });
 
 els.volumeSlider.addEventListener("input", (e) => {

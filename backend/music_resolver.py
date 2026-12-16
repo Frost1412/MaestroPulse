@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import logging
 from typing import Any
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 from ytmusicapi import YTMusic
 
@@ -67,6 +69,44 @@ def _score_candidate(item: dict[str, Any]) -> int:
     return score
 
 
+def _is_embeddable(video_id: str) -> bool:
+    """Check YouTube oEmbed endpoint to filter out embed-disabled videos (Error 150)."""
+    url = f"https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v={video_id}&format=json"
+    req = Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    try:
+        with urlopen(req, timeout=1.0) as resp:
+            return resp.status == 200
+    except HTTPError as exc:
+        if exc.code in (401, 403, 404):
+            return False
+        return True
+    except (URLError, TimeoutError, OSError):
+        return True
+
+
+def _pick_embeddable(
+    candidates: list[dict[str, Any]],
+    blocked: set[str],
+) -> dict[str, Any] | None:
+    seen: set[str] = set()
+    valid = []
+    for item in candidates:
+        vid = item.get("videoId")
+        if not vid or vid in blocked or vid in seen:
+            continue
+        seen.add(vid)
+        valid.append(item)
+
+    if not valid:
+        return None
+
+    valid.sort(key=_score_candidate, reverse=True)
+    for candidate in valid[:3]:
+        if _is_embeddable(candidate["videoId"]):
+            return candidate
+    return None
+
+
 def resolve_track(
     title: str,
     artist: str = "",
@@ -79,31 +119,21 @@ def resolve_track(
         return None
 
     client = _get_client()
-    candidates: list[dict[str, Any]] = []
+    chosen: dict[str, Any] | None = None
 
-    for search_filter, limit in (("songs", 5), ("videos", 3)):
+    for search_filter, limit in (("songs", 5), ("videos", 4)):
         try:
             results = client.search(query, filter=search_filter, limit=limit)
             if results:
-                candidates.extend(results)
+                chosen = _pick_embeddable(results, blocked)
+                if chosen:
+                    break
         except Exception as exc:
             logger.warning("ytmusicapi search failed (%s) for '%s': %s", search_filter, query, exc)
-        if candidates:
-            break
 
-    if not candidates:
+    if not chosen:
         return None
 
-    valid = [
-        item
-        for item in candidates
-        if item.get("videoId") and item["videoId"] not in blocked
-    ]
-    if not valid:
-        return None
-
-    valid.sort(key=_score_candidate, reverse=True)
-    chosen = valid[0]
     video_id = chosen["videoId"]
     duration_str = chosen.get("duration") or ""
     duration_seconds = chosen.get("duration_seconds") or _parse_duration_seconds(duration_str)

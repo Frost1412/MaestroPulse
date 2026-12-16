@@ -51,6 +51,9 @@ class MaestroPlayer {
 
   unlockAudio() {
     if (this.djAudio) {
+      // Load a tiny silent WAV so Chromium truly unlocks HTML5 <audio> on user gesture
+      this.djAudio.src =
+        "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
       this.djAudio.muted = true;
       this.djAudio.play().then(() => {
         this.djAudio.pause();
@@ -59,6 +62,45 @@ class MaestroPlayer {
       }).catch(() => {
         this.djAudio.muted = false;
       });
+    }
+  }
+
+  playOpeningBroadcast(firstItem) {
+    if (!firstItem || !firstItem.track) return;
+    if (!firstItem.dj_audio_url || !this.djAudio) {
+      this.playTrack(firstItem, this.masterVolume);
+      return;
+    }
+
+    const introVol = Math.min(20, this.masterVolume);
+    this.playTrack(firstItem, introVol);
+    this.isTransitioning = true;
+
+    if (this.callbacks.onDjSpeakStart) {
+      this.callbacks.onDjSpeakStart(firstItem);
+    }
+
+    this.djAudio.src = firstItem.dj_audio_url;
+    this.djAudio.currentTime = 0;
+    this.djAudio.ontimeupdate = null;
+    this.djAudio.onended = () => {
+      if (this.callbacks.onDjSpeakEnd) {
+        this.callbacks.onDjSpeakEnd();
+      }
+      this.isTransitioning = false;
+      this._rampVolume(introVol, this.masterVolume, 1500, false);
+    };
+    this.djAudio.play().catch((err) => {
+      console.warn("Opening DJ audio play failed:", err);
+      if (this.callbacks.onDjSpeakEnd) this.callbacks.onDjSpeakEnd();
+      this.isTransitioning = false;
+      this._rampVolume(introVol, this.masterVolume, 800, false);
+    });
+  }
+
+  triggerTransitionNow() {
+    if (!this.isTransitioning) {
+      this._beginTransition();
     }
   }
 
@@ -251,6 +293,10 @@ class MaestroPlayer {
       this._clearVolumeRamp();
       if (this.djAudio && !this.djAudio.paused && !this.djAudio.ended) {
         // Let DJ finish speaking, then advance
+        return;
+      }
+      if (!this.isTransitioning) {
+        this._beginTransition();
         return;
       }
       this.isTransitioning = false;

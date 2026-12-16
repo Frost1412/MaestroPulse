@@ -23,7 +23,7 @@ RUNTIME_CONFIG_PATH = DATA_DIR / "config.json"
 PORT = int(os.getenv("PORT", "5000"))
 FLASK_DEBUG = os.getenv("FLASK_DEBUG", "false").lower() == "true"
 
-GEMINI_MODELS = ("gemini-2.5-flash", "gemini-2.0-flash")
+GEMINI_MODELS = ("gemini-3.5-flash-lite", "gemini-3.8-flash")
 
 VOICE_CATALOG: list[dict[str, str]] = [
     {

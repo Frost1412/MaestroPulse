@@ -174,7 +174,7 @@ def _classify_unsure_batch_with_gemini(
     if not api_key or not items:
         return []
 
-    client = genai.Client(api_key=api_key)
+    client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=12000))
     results: list[dict[str, Any]] = []
     batch_size = 60
 
