@@ -126,6 +126,8 @@ const state = {
   queue: [],
   currentItem: null,
   isPrefetching: false,
+  prefetchPromise: null,
+  lastStats: null,
   started: false,
   videoVisible: false,
   likedCurrent: false,
@@ -190,9 +192,26 @@ function applyUiLanguage(lang) {
   const dict = I18N[state.uiLang];
 
   document.querySelectorAll("[data-i18n]").forEach((node) => {
+    const id = node.id;
+    // Preserve live track metadata & active DJ commentary once broadcast has started
+    if (state.currentItem && (id === "np-artist" || id === "dj-script-text" || id === "dj-status-text")) {
+      return;
+    }
     const key = node.getAttribute("data-i18n");
     if (dict[key]) node.textContent = dict[key];
   });
+
+  if (state.currentItem) {
+    els.npTransitionBadge.textContent =
+      (TRANSITION_LABELS[state.currentItem.transition_type] || TRANSITION_LABELS.same_vibe)[state.uiLang];
+    els.djStatus.textContent = els.djBox.classList.contains("speaking")
+      ? dict.dj_speaking
+      : dict.dj_standby;
+  }
+
+  if (state.lastStats) {
+    updateStatsUI(state.lastStats);
+  }
 
   document.querySelectorAll(".lang-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.uiLang === state.uiLang);
@@ -204,6 +223,7 @@ function applyUiLanguage(lang) {
 
 function updateStatsUI(stats) {
   if (!stats) return;
+  state.lastStats = stats;
   const total = stats.total_tracks ?? 0;
   els.statTotal.textContent = total;
   els.statLiked.textContent = stats.liked_count ?? 0;
@@ -251,34 +271,42 @@ function escapeHtml(str) {
 }
 
 async function prefetchQueueIfNeeded(force = false) {
-  if (state.isPrefetching) return;
+  if (state.isPrefetching && state.prefetchPromise) {
+    return state.prefetchPromise;
+  }
   if (!force && state.queue.length > 2) return;
 
   state.isPrefetching = true;
-  try {
-    const excludeTitles = [];
-    if (state.currentItem?.track?.title) excludeTitles.push(state.currentItem.track.title);
-    state.queue.forEach((q) => excludeTitles.push(q.track.title));
+  state.prefetchPromise = (async () => {
+    try {
+      const excludeTitles = [];
+      if (state.currentItem?.track?.title) excludeTitles.push(state.currentItem.track.title);
+      state.queue.forEach((q) => excludeTitles.push(q.track.title));
 
-    const data = await MaestroAPI.fetchBatch({
-      mood: state.config.mood,
-      language: state.config.language,
-      voice: state.config.voice,
-      djFrequency: state.config.dj_frequency,
-      currentTrack: state.currentItem ? state.currentItem.track : null,
-      excludeTitles,
-    });
+      const data = await MaestroAPI.fetchBatch({
+        mood: state.config.mood,
+        language: state.config.language,
+        voice: state.config.voice,
+        djFrequency: state.config.dj_frequency,
+        currentTrack: state.currentItem ? state.currentItem.track : null,
+        excludeTitles,
+      });
 
-    if (Array.isArray(data.items) && data.items.length > 0) {
-      state.queue.push(...data.items);
-      els.npSourceBadge.textContent = data.source === "fallback" ? "FALLBACK ARCHIVE" : `AI • ${data.source.toUpperCase()}`;
-      renderQueue();
+      if (Array.isArray(data.items) && data.items.length > 0) {
+        state.queue.push(...data.items);
+        els.npSourceBadge.textContent =
+          data.source === "fallback" ? "FALLBACK ARCHIVE" : `AI • ${data.source.toUpperCase()}`;
+        renderQueue();
+      }
+    } catch (err) {
+      console.error("Prefetch error:", err);
+    } finally {
+      state.isPrefetching = false;
+      state.prefetchPromise = null;
     }
-  } catch (err) {
-    console.error("Prefetch error:", err);
-  } finally {
-    state.isPrefetching = false;
-  }
+  })();
+
+  return state.prefetchPromise;
 }
 
 function consumeNextTrack() {
@@ -365,16 +393,18 @@ const player = new MaestroPlayer({
   },
 
   async onVideoError(badVideoId) {
+    els.djBox.classList.remove("speaking");
+    els.djStatus.textContent = I18N[state.uiLang].dj_standby;
     if (badVideoId) {
       await MaestroAPI.reportError(badVideoId);
     }
-    const next = consumeNextTrack();
+    let next = consumeNextTrack();
+    if (!next) {
+      await prefetchQueueIfNeeded(true);
+      next = consumeNextTrack();
+    }
     if (next) {
       player.playTrack(next);
-    } else {
-      await prefetchQueueIfNeeded(true);
-      const fallbackNext = consumeNextTrack();
-      if (fallbackNext) player.playTrack(fallbackNext);
     }
   },
 });
