@@ -181,13 +181,19 @@ def _generate_fallback_sequence(
     tracks = pick_fallback_tracks(mood=mood, count=batch_size, exclude_titles=exclude_titles)
     sequence: list[dict[str, Any]] = []
 
+    opening_titles = {
+        "vi": "giai điệu mở màn",
+        "en": "the opening curtain",
+        "it": "l'apertura della serata",
+        "bilingual": "giai điệu mở màn",
+    }
     prev = (
         {
             "title": current_track.get("title", ""),
             "artist": current_track.get("artist", ""),
         }
         if current_track and current_track.get("title")
-        else {"title": "giai điệu mở màn", "artist": "MaestroPulse"}
+        else {"title": opening_titles.get(language, "the opening curtain"), "artist": "MaestroPulse"}
     )
 
     for idx, track in enumerate(tracks):

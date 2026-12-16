@@ -551,12 +551,24 @@ const DEFAULT_VOICE_BY_LANG = {
   bilingual: "vi-VN-HoaiMyNeural",
 };
 
-els.voiceSelect.addEventListener("change", (e) => persistConfig({ voice: e.target.value }));
+els.voiceSelect.addEventListener("change", async (e) => {
+  await persistConfig({ voice: e.target.value });
+  if (state.started) {
+    state.queue = [];
+    renderQueue();
+    await prefetchQueueIfNeeded(true);
+  }
+});
 els.scriptLangSelect.addEventListener("change", async (e) => {
   const lang = e.target.value;
   const matchedVoice = DEFAULT_VOICE_BY_LANG[lang] || state.config.voice;
   els.voiceSelect.value = matchedVoice;
   await persistConfig({ language: lang, voice: matchedVoice });
+  if (state.started) {
+    state.queue = [];
+    renderQueue();
+    await prefetchQueueIfNeeded(true);
+  }
 });
 
 document.querySelectorAll(".seg-btn").forEach((btn) => {
