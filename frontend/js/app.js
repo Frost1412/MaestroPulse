@@ -514,8 +514,20 @@ document.querySelectorAll(".mood-btn").forEach((btn) => {
   });
 });
 
+const DEFAULT_VOICE_BY_LANG = {
+  vi: "vi-VN-HoaiMyNeural",
+  en: "en-US-AvaNeural",
+  it: "it-IT-ElsaNeural",
+  bilingual: "vi-VN-HoaiMyNeural",
+};
+
 els.voiceSelect.addEventListener("change", (e) => persistConfig({ voice: e.target.value }));
-els.scriptLangSelect.addEventListener("change", (e) => persistConfig({ language: e.target.value }));
+els.scriptLangSelect.addEventListener("change", async (e) => {
+  const lang = e.target.value;
+  const matchedVoice = DEFAULT_VOICE_BY_LANG[lang] || state.config.voice;
+  els.voiceSelect.value = matchedVoice;
+  await persistConfig({ language: lang, voice: matchedVoice });
+});
 
 document.querySelectorAll(".seg-btn").forEach((btn) => {
   btn.addEventListener("click", async () => {

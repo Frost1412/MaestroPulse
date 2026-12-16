@@ -51,7 +51,7 @@ async def _synthesize_one_async(
     output_path = audio_dir / filename
 
     try:
-        communicate = edge_tts.Communicate(cleaned, voice_id)
+        communicate = edge_tts.Communicate(cleaned, voice_id, rate="-3%")
         await communicate.save(str(output_path))
         if output_path.exists() and output_path.stat().st_size > 0:
             return f"/static/dj_audio/{filename}"

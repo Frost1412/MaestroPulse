@@ -56,16 +56,24 @@ def _extract_artist(item: dict[str, Any], fallback_artist: str) -> str:
 
 def _score_candidate(item: dict[str, Any]) -> int:
     score = 0
-    if item.get("resultType") == "song":
+    result_type = item.get("resultType")
+    # Regular YouTube videos are far more reliably embeddable on localhost than - Topic art tracks
+    if result_type == "video":
         score += 10
+    elif result_type == "song":
+        score += 4
+
     artists = item.get("artists") or []
     for artist in artists:
         name = (artist.get("name") or "").lower()
         if name.endswith("- topic"):
-            score += 5
+            score -= 6
+
     title = (item.get("title") or "").lower()
-    if "live" not in title and "cover" not in title and "karaoke" not in title:
-        score += 2
+    if any(kw in title for kw in ("official", "lyrics", "audio", "mv", "visualizer", "acoustic")):
+        score += 5
+    if any(kw in title for kw in ("karaoke", "reaction", "cover", "tutorial", "nightcore", "sped up")):
+        score -= 8
     return score
 
 
@@ -121,7 +129,7 @@ def resolve_track(
     client = _get_client()
     chosen: dict[str, Any] | None = None
 
-    for search_filter, limit in (("songs", 5), ("videos", 4)):
+    for search_filter, limit in (("videos", 6), ("songs", 4)):
         try:
             results = client.search(query, filter=search_filter, limit=limit)
             if results:

@@ -244,7 +244,7 @@ def generate_dj_batch(
         exclude_titles=excluded_list,
     )
 
-    client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=8000))
+    client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=12000))
     for model_name in GEMINI_MODELS:
         try:
             response = client.models.generate_content(
