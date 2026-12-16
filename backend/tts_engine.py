@@ -1,4 +1,4 @@
-"""Asynchronous Microsoft Edge TTS engine and automatic audio cleanup."""
+"""Asynchronous TTS engine supporting ElevenLabs (natural human voices) and edge-tts fallback."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import time
 import uuid
 from pathlib import Path
 
+import aiohttp
 import edge_tts
 
 from backend.config import DJ_AUDIO_DIR, ensure_directories
@@ -15,6 +16,8 @@ from backend.config import DJ_AUDIO_DIR, ensure_directories
 logger = logging.getLogger(__name__)
 
 AUDIO_MAX_AGE_SECONDS = 20 * 60  # 20 minutes
+ELEVENLABS_TTS_URL = "https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
+ELEVENLABS_MODEL_ID = "eleven_flash_v2_5"
 
 
 def cleanup_old_audio(
@@ -36,10 +39,74 @@ def cleanup_old_audio(
     return removed
 
 
+async def _synthesize_elevenlabs_async(
+    text: str,
+    elevenlabs_voice_id: str,
+    elevenlabs_api_key: str,
+    output_path: Path,
+) -> bool:
+    """Call ElevenLabs REST API and write MP3 audio to output_path."""
+    url = ELEVENLABS_TTS_URL.format(voice_id=elevenlabs_voice_id)
+    headers = {
+        "xi-api-key": elevenlabs_api_key,
+        "Content-Type": "application/json",
+        "Accept": "audio/mpeg",
+    }
+    payload = {
+        "text": text,
+        "model_id": ELEVENLABS_MODEL_ID,
+        "voice_settings": {
+            "stability": 0.45,
+            "similarity_boost": 0.78,
+            "style": 0.35,
+            "use_speaker_boost": True,
+        },
+    }
+    timeout = aiohttp.ClientTimeout(total=15)
+    try:
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.post(url, headers=headers, json=payload) as resp:
+                if resp.status != 200:
+                    err_body = await resp.text()
+                    logger.warning(
+                        "ElevenLabs TTS failed (%s): %s",
+                        resp.status,
+                        err_body[:200],
+                    )
+                    return False
+                audio_bytes = await resp.read()
+                if audio_bytes:
+                    output_path.write_bytes(audio_bytes)
+                    return True
+                return False
+    except Exception as exc:
+        logger.warning("ElevenLabs TTS request error: %s", exc)
+        return False
+
+
+async def _synthesize_edge_async(
+    text: str,
+    voice_id: str,
+    output_path: Path,
+) -> bool:
+    """Synthesize speech using Microsoft Edge TTS."""
+    try:
+        communicate = edge_tts.Communicate(text, voice_id, rate="-3%")
+        await communicate.save(str(output_path))
+        return output_path.exists() and output_path.stat().st_size > 0
+    except Exception as exc:
+        logger.warning("edge-tts synthesis failed (%s): %s", voice_id, exc)
+        output_path.unlink(missing_ok=True)
+        return False
+
+
 async def _synthesize_one_async(
     text: str,
     voice_id: str,
     audio_dir: Path = DJ_AUDIO_DIR,
+    tts_provider: str = "auto",
+    elevenlabs_api_key: str = "",
+    elevenlabs_voice_id: str = "JBFqnCBsd6RMkjVDRZzb",
 ) -> str | None:
     """Synthesize a single script string into an MP3 file and return its URL path."""
     cleaned = (text or "").strip()
@@ -50,46 +117,92 @@ async def _synthesize_one_async(
     filename = f"{uuid.uuid4().hex}.mp3"
     output_path = audio_dir / filename
 
-    try:
-        communicate = edge_tts.Communicate(cleaned, voice_id, rate="-3%")
-        await communicate.save(str(output_path))
-        if output_path.exists() and output_path.stat().st_size > 0:
+    use_elevenlabs = (
+        tts_provider in ("auto", "elevenlabs") and bool(elevenlabs_api_key.strip())
+    )
+    if use_elevenlabs:
+        ok = await _synthesize_elevenlabs_async(
+            cleaned,
+            elevenlabs_voice_id,
+            elevenlabs_api_key.strip(),
+            output_path,
+        )
+        if ok:
             return f"/static/dj_audio/{filename}"
         output_path.unlink(missing_ok=True)
-        return None
-    except Exception as exc:
-        logger.warning("edge-tts synthesis failed (%s): %s", voice_id, exc)
-        output_path.unlink(missing_ok=True)
-        return None
+
+    # Fallback to edge-tts
+    ok = await _synthesize_edge_async(cleaned, voice_id, output_path)
+    if ok:
+        return f"/static/dj_audio/{filename}"
+    output_path.unlink(missing_ok=True)
+    return None
 
 
 async def _synthesize_many_async(
     scripts: list[str],
     voice_id: str,
     audio_dir: Path = DJ_AUDIO_DIR,
+    tts_provider: str = "auto",
+    elevenlabs_api_key: str = "",
+    elevenlabs_voice_id: str = "JBFqnCBsd6RMkjVDRZzb",
 ) -> list[str | None]:
     """Concurrently synthesize a batch of DJ scripts."""
-    tasks = [_synthesize_one_async(script, voice_id, audio_dir) for script in scripts]
+    tasks = [
+        _synthesize_one_async(
+            script,
+            voice_id,
+            audio_dir,
+            tts_provider=tts_provider,
+            elevenlabs_api_key=elevenlabs_api_key,
+            elevenlabs_voice_id=elevenlabs_voice_id,
+        )
+        for script in scripts
+    ]
     return list(await asyncio.gather(*tasks))
 
 
 def synthesize_speech(
     text: str,
-    voice_id: str = "vi-VN-NamMinhNeural",
+    voice_id: str = "vi-VN-HoaiMyNeural",
     audio_dir: Path = DJ_AUDIO_DIR,
+    tts_provider: str = "auto",
+    elevenlabs_api_key: str = "",
+    elevenlabs_voice_id: str = "JBFqnCBsd6RMkjVDRZzb",
 ) -> str | None:
     """Synchronous wrapper to synthesize one DJ script and prune stale audio."""
     cleanup_old_audio(audio_dir)
-    return asyncio.run(_synthesize_one_async(text, voice_id, audio_dir))
+    return asyncio.run(
+        _synthesize_one_async(
+            text,
+            voice_id,
+            audio_dir,
+            tts_provider=tts_provider,
+            elevenlabs_api_key=elevenlabs_api_key,
+            elevenlabs_voice_id=elevenlabs_voice_id,
+        )
+    )
 
 
 def synthesize_batch_scripts(
     scripts: list[str],
-    voice_id: str = "vi-VN-NamMinhNeural",
+    voice_id: str = "vi-VN-HoaiMyNeural",
     audio_dir: Path = DJ_AUDIO_DIR,
+    tts_provider: str = "auto",
+    elevenlabs_api_key: str = "",
+    elevenlabs_voice_id: str = "JBFqnCBsd6RMkjVDRZzb",
 ) -> list[str | None]:
     """Synthesize multiple DJ scripts concurrently and prune stale audio files."""
     cleanup_old_audio(audio_dir)
     if not scripts:
         return []
-    return asyncio.run(_synthesize_many_async(scripts, voice_id, audio_dir))
+    return asyncio.run(
+        _synthesize_many_async(
+            scripts,
+            voice_id,
+            audio_dir,
+            tts_provider=tts_provider,
+            elevenlabs_api_key=elevenlabs_api_key,
+            elevenlabs_voice_id=elevenlabs_voice_id,
+        )
+    )

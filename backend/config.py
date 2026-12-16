@@ -39,6 +39,24 @@ VOICE_CATALOG: list[dict[str, str]] = [
         "gender": "Female",
     },
     {
+        "id": "en-US-AndrewMultilingualNeural",
+        "label": "Andrew Multilingual (English/Multi - Male)",
+        "language": "en",
+        "gender": "Male",
+    },
+    {
+        "id": "en-US-AvaMultilingualNeural",
+        "label": "Ava Multilingual (English/Multi - Female)",
+        "language": "en",
+        "gender": "Female",
+    },
+    {
+        "id": "en-US-EmmaMultilingualNeural",
+        "label": "Emma Multilingual (English/Multi - Female)",
+        "language": "en",
+        "gender": "Female",
+    },
+    {
         "id": "en-US-AndrewNeural",
         "label": "Andrew (English US - Male)",
         "language": "en",
@@ -68,6 +86,14 @@ VOICE_CATALOG: list[dict[str, str]] = [
         "language": "it",
         "gender": "Female",
     },
+]
+
+ELEVENLABS_VOICES: list[dict[str, str]] = [
+    {"id": "JBFqnCBsd6RMkjVDRZzb", "label": "George — Warm Radio Host (Male • Multi)"},
+    {"id": "EXAVITQu4vr4xnSDxMaL", "label": "Sarah — Soft & Natural (Female • Multi)"},
+    {"id": "pNInz6obpgDQGcFmaJgB", "label": "Adam — Deep Narrative (Male • Multi)"},
+    {"id": "21m00Tcm4TlvDq8ikWAM", "label": "Rachel — Calm & Clear (Female • Multi)"},
+    {"id": "TX3LPaxmHKxFdv7VOQHJ", "label": "Liam — Modern Conversational (Male • Multi)"},
 ]
 
 MOOD_PRESETS: dict[str, dict[str, str]] = {
@@ -105,7 +131,10 @@ MOOD_PRESETS: dict[str, dict[str, str]] = {
 
 DEFAULT_RUNTIME_CONFIG: dict[str, Any] = {
     "api_key": os.getenv("GEMINI_API_KEY", "").strip(),
-    "voice": "vi-VN-NamMinhNeural",
+    "elevenlabs_api_key": os.getenv("ELEVENLABS_API_KEY", "").strip(),
+    "tts_provider": "auto",
+    "elevenlabs_voice_id": "JBFqnCBsd6RMkjVDRZzb",
+    "voice": "vi-VN-HoaiMyNeural",
     "language": "vi",
     "dj_frequency": "every_track",
     "transition_mode": "mode_a",
@@ -135,6 +164,8 @@ def load_runtime_config() -> dict[str, Any]:
 
     if not config.get("api_key"):
         config["api_key"] = os.getenv("GEMINI_API_KEY", "").strip()
+    if not config.get("elevenlabs_api_key"):
+        config["elevenlabs_api_key"] = os.getenv("ELEVENLABS_API_KEY", "").strip()
     return config
 
 
@@ -144,13 +175,20 @@ def save_runtime_config(updates: dict[str, Any]) -> dict[str, Any]:
     current = load_runtime_config()
 
     allowed_voices = {v["id"] for v in VOICE_CATALOG}
+    allowed_el_voices = {v["id"] for v in ELEVENLABS_VOICES}
+    allowed_providers = {"auto", "elevenlabs", "edge_tts"}
     allowed_languages = {"vi", "en", "it", "bilingual"}
     allowed_frequencies = {"every_track", "every_2_tracks", "mood_change_only"}
     allowed_modes = {"mode_a", "mode_b"}
 
     if "api_key" in updates and isinstance(updates["api_key"], str):
-        # Only overwrite if non-empty or explicitly cleared
         current["api_key"] = updates["api_key"].strip()
+    if "elevenlabs_api_key" in updates and isinstance(updates["elevenlabs_api_key"], str):
+        current["elevenlabs_api_key"] = updates["elevenlabs_api_key"].strip()
+    if updates.get("tts_provider") in allowed_providers:
+        current["tts_provider"] = updates["tts_provider"]
+    if updates.get("elevenlabs_voice_id") in allowed_el_voices:
+        current["elevenlabs_voice_id"] = updates["elevenlabs_voice_id"]
     if updates.get("voice") in allowed_voices:
         current["voice"] = updates["voice"]
     if updates.get("language") in allowed_languages:
@@ -169,15 +207,23 @@ def save_runtime_config(updates: dict[str, Any]) -> dict[str, Any]:
     return current
 
 
+def _mask_key(raw: str) -> str:
+    if not raw:
+        return ""
+    return f"{raw[:4]}...{raw[-4:]}" if len(raw) > 8 else "****"
+
+
 def public_config(config: dict[str, Any]) -> dict[str, Any]:
-    """Return config safe for frontend consumption (never expose raw API key)."""
+    """Return config safe for frontend consumption (never expose raw API keys)."""
     api_key = config.get("api_key", "")
-    masked = ""
-    if api_key:
-        masked = f"{api_key[:4]}...{api_key[-4:]}" if len(api_key) > 8 else "****"
+    el_key = config.get("elevenlabs_api_key", "")
     return {
         "has_api_key": bool(api_key),
-        "api_key_masked": masked,
+        "api_key_masked": _mask_key(api_key),
+        "has_elevenlabs_key": bool(el_key),
+        "elevenlabs_key_masked": _mask_key(el_key),
+        "tts_provider": config.get("tts_provider", "auto"),
+        "elevenlabs_voice_id": config.get("elevenlabs_voice_id", "JBFqnCBsd6RMkjVDRZzb"),
         "voice": config.get("voice", DEFAULT_RUNTIME_CONFIG["voice"]),
         "language": config.get("language", DEFAULT_RUNTIME_CONFIG["language"]),
         "dj_frequency": config.get("dj_frequency", DEFAULT_RUNTIME_CONFIG["dj_frequency"]),

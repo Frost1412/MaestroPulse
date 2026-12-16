@@ -11,6 +11,7 @@ from flask import Flask, jsonify, request, send_from_directory
 from flask_cors import CORS
 
 from backend.config import (
+    ELEVENLABS_VOICES,
     FRONTEND_DIR,
     MOOD_PRESETS,
     PORT,
@@ -71,11 +72,13 @@ def api_status() -> Any:
         {
             "ready": True,
             "has_api_key": bool(cfg.get("api_key")),
+            "has_elevenlabs_key": bool(cfg.get("elevenlabs_api_key")),
             "total_tracks": stats["total_tracks"],
             "liked_count": stats["liked_count"],
             "skipped_count": stats["skipped_count"],
             "config": public_config(cfg),
             "voices": VOICE_CATALOG,
+            "elevenlabs_voices": ELEVENLABS_VOICES,
             "moods": MOOD_PRESETS,
         }
     )
@@ -95,7 +98,10 @@ def api_batch() -> Any:
 
     mood = payload.get("mood") or cfg.get("mood", "auto")
     language = payload.get("language") or cfg.get("language", "vi")
-    voice = payload.get("voice") or cfg.get("voice", "vi-VN-NamMinhNeural")
+    voice = payload.get("voice") or cfg.get("voice", "vi-VN-HoaiMyNeural")
+    tts_provider = payload.get("tts_provider") or cfg.get("tts_provider", "auto")
+    elevenlabs_voice_id = payload.get("elevenlabs_voice_id") or cfg.get("elevenlabs_voice_id", "JBFqnCBsd6RMkjVDRZzb")
+    elevenlabs_api_key = cfg.get("elevenlabs_api_key", "")
     dj_frequency = payload.get("dj_frequency") or cfg.get("dj_frequency", "every_track")
     current_track = payload.get("current_track")
     exclude_titles = payload.get("exclude_titles") or []
@@ -156,7 +162,13 @@ def api_batch() -> Any:
             script_indices.append(item_idx)
 
     if scripts_to_synthesize:
-        audio_urls = synthesize_batch_scripts(scripts_to_synthesize, voice_id=voice)
+        audio_urls = synthesize_batch_scripts(
+            scripts_to_synthesize,
+            voice_id=voice,
+            tts_provider=tts_provider,
+            elevenlabs_api_key=elevenlabs_api_key,
+            elevenlabs_voice_id=elevenlabs_voice_id,
+        )
         for idx_pos, url in zip(script_indices, audio_urls):
             resolved_items[idx_pos]["dj_audio_url"] = url
 

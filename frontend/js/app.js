@@ -11,7 +11,9 @@ const I18N = {
     mood_energetic: "Năng Lượng & Sôi Động",
     mood_indie: "Lofi / Indie",
     dj_voice_heading: "Giọng DJ & Ngôn Ngữ",
-    voice_label: "Giọng đọc edge-tts",
+    tts_provider_label: "Model Giọng Đọc (TTS)",
+    el_voice_label: "Giọng đọc ElevenLabs",
+    voice_label: "Giọng đọc edge-tts (Dự phòng)",
     script_lang_label: "Ngôn ngữ lời dẫn",
     freq_heading: "Tần Suất DJ Nói",
     freq_every: "Mỗi bài",
@@ -40,6 +42,7 @@ const I18N = {
     queue_empty: "Hàng đợi sẽ tự động nạp 5 bài hát kèm lời dẫn...",
     modal_title: "Cài Đặt & Nhập Gu Nhạc",
     api_key_label: "Gemini Cloud API Key (Miễn phí tại Google AI Studio)",
+    el_api_key_label: "ElevenLabs API Key (Giọng người thật tự nhiên — Free tại elevenlabs.io)",
     save_btn: "Lưu",
     seed_label: "Quick Seed (Nhập 3–5 nghệ sĩ hoặc bài hát, mỗi dòng 1 mục)",
     seed_btn: "Gieo Hạt Gu Nhạc",
@@ -62,7 +65,9 @@ const I18N = {
     mood_energetic: "Electric Energy",
     mood_indie: "Lofi / Indie",
     dj_voice_heading: "Maestro Voice & Tongue",
-    voice_label: "edge-tts Voice",
+    tts_provider_label: "TTS Voice Model",
+    el_voice_label: "ElevenLabs Voice",
+    voice_label: "edge-tts Voice (Fallback)",
     script_lang_label: "Commentary Language",
     freq_heading: "Commentary Cadence",
     freq_every: "Every track",
@@ -91,6 +96,7 @@ const I18N = {
     queue_empty: "5 curated tracks with pre-rendered voiceovers will appear here...",
     modal_title: "Settings & Taste Import",
     api_key_label: "Gemini Cloud API Key (Free at Google AI Studio)",
+    el_api_key_label: "ElevenLabs API Key (Natural Human Voice — Free at elevenlabs.io)",
     save_btn: "Save",
     seed_label: "Quick Seed (Enter 3–5 artists or tracks, one per line)",
     seed_btn: "Seed Taste Profile",
@@ -117,11 +123,14 @@ const state = {
   uiLang: "vi",
   config: {
     mood: "auto",
-    voice: "vi-VN-NamMinhNeural",
+    voice: "vi-VN-HoaiMyNeural",
+    tts_provider: "auto",
+    elevenlabs_voice_id: "JBFqnCBsd6RMkjVDRZzb",
     language: "vi",
     dj_frequency: "every_track",
     transition_mode: "mode_a",
     has_api_key: false,
+    has_elevenlabs_key: false,
   },
   queue: [],
   currentItem: null,
@@ -136,6 +145,9 @@ const state = {
 const els = {
   overlay: document.getElementById("broadcast-overlay"),
   startBtn: document.getElementById("start-broadcast-btn"),
+  ttsProviderSelect: document.getElementById("tts-provider-select"),
+  elVoiceWrap: document.getElementById("elevenlabs-voice-wrap"),
+  elVoiceSelect: document.getElementById("el-voice-select"),
   voiceSelect: document.getElementById("voice-select"),
   scriptLangSelect: document.getElementById("script-lang-select"),
   queueList: document.getElementById("queue-list"),
@@ -173,6 +185,9 @@ const els = {
   apiKeyInput: document.getElementById("api-key-input"),
   apiKeyStatus: document.getElementById("api-key-status"),
   saveApiKeyBtn: document.getElementById("save-api-key-btn"),
+  elApiKeyInput: document.getElementById("el-api-key-input"),
+  elKeyStatus: document.getElementById("el-key-status"),
+  saveElKeyBtn: document.getElementById("save-el-key-btn"),
   quickSeedInput: document.getElementById("quick-seed-input"),
   seedSubmitBtn: document.getElementById("seed-submit-btn"),
   takeoutFileInput: document.getElementById("takeout-file-input"),
@@ -287,6 +302,8 @@ async function prefetchQueueIfNeeded(force = false) {
         mood: state.config.mood,
         language: state.config.language,
         voice: state.config.voice,
+        ttsProvider: state.config.tts_provider,
+        elevenlabsVoiceId: state.config.elevenlabs_voice_id,
         djFrequency: state.config.dj_frequency,
         currentTrack: state.currentItem ? state.currentItem.track : null,
         excludeTitles,
@@ -422,17 +439,33 @@ async function bootstrap() {
     els.apiKeyStatus.textContent = status.has_api_key
       ? `API Key active (${status.config.api_key_masked})`
       : "No API Key set — running in Resilient Fallback mode.";
+    els.elKeyStatus.textContent = status.has_elevenlabs_key
+      ? `ElevenLabs Key active (${status.config.elevenlabs_key_masked})`
+      : "No ElevenLabs Key — using free edge-tts fallback.";
 
     els.voiceSelect.innerHTML = (status.voices || [])
       .map((v) => `<option value="${v.id}">${v.label}</option>`)
       .join("");
+    els.elVoiceSelect.innerHTML = (status.elevenlabs_voices || [])
+      .map((v) => `<option value="${v.id}">${v.label}</option>`)
+      .join("");
+
+    els.ttsProviderSelect.value = state.config.tts_provider || "auto";
+    els.elVoiceSelect.value = state.config.elevenlabs_voice_id || "JBFqnCBsd6RMkjVDRZzb";
     els.voiceSelect.value = state.config.voice;
     els.scriptLangSelect.value = state.config.language;
+    syncElevenLabsVisibility();
     player.setTransitionMode(state.config.transition_mode);
     syncControlSelections();
   } catch (err) {
     console.error("Bootstrap error:", err);
   }
+}
+
+function syncElevenLabsVisibility() {
+  const provider = state.config.tts_provider || "auto";
+  const showEl = provider === "elevenlabs" || (provider === "auto" && state.config.has_elevenlabs_key);
+  els.elVoiceWrap.classList.toggle("hidden", !showEl);
 }
 
 function syncControlSelections() {
@@ -551,6 +584,25 @@ const DEFAULT_VOICE_BY_LANG = {
   bilingual: "vi-VN-HoaiMyNeural",
 };
 
+els.ttsProviderSelect.addEventListener("change", async (e) => {
+  await persistConfig({ tts_provider: e.target.value });
+  syncElevenLabsVisibility();
+  if (state.started) {
+    state.queue = [];
+    renderQueue();
+    await prefetchQueueIfNeeded(true);
+  }
+});
+
+els.elVoiceSelect.addEventListener("change", async (e) => {
+  await persistConfig({ elevenlabs_voice_id: e.target.value });
+  if (state.started) {
+    state.queue = [];
+    renderQueue();
+    await prefetchQueueIfNeeded(true);
+  }
+});
+
 els.voiceSelect.addEventListener("change", async (e) => {
   await persistConfig({ voice: e.target.value });
   if (state.started) {
@@ -602,6 +654,22 @@ els.saveApiKeyBtn.addEventListener("click", async () => {
     ? `Saved! (${res.config.api_key_masked})`
     : "API Key cleared.";
   els.apiKeyInput.value = "";
+});
+
+els.saveElKeyBtn.addEventListener("click", async () => {
+  const key = els.elApiKeyInput.value.trim();
+  const res = await MaestroAPI.saveConfig({ elevenlabs_api_key: key });
+  state.config = { ...state.config, ...res.config };
+  syncElevenLabsVisibility();
+  els.elKeyStatus.textContent = res.config.has_elevenlabs_key
+    ? `Saved! (${res.config.elevenlabs_key_masked})`
+    : "ElevenLabs Key cleared — using edge-tts.";
+  els.elApiKeyInput.value = "";
+  if (state.started) {
+    state.queue = [];
+    renderQueue();
+    await prefetchQueueIfNeeded(true);
+  }
 });
 
 els.seedSubmitBtn.addEventListener("click", async () => {

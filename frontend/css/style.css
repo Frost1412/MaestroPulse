@@ -769,6 +769,10 @@ body {
   box-shadow: none;
 }
 
+.hidden {
+  display: none !important;
+}
+
 /* Modal */
 .modal-backdrop {
   position: fixed;

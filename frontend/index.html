@@ -87,6 +87,18 @@
 
       <section class="panel-block">
         <h2 class="panel-heading" data-i18n="dj_voice_heading">Giọng DJ & Ngôn Ngữ</h2>
+        <label class="field-label" for="tts-provider-select" data-i18n="tts_provider_label">Model Giọng Đọc (TTS)</label>
+        <select id="tts-provider-select" class="select-input">
+          <option value="auto">Auto (ElevenLabs → Edge TTS)</option>
+          <option value="elevenlabs">ElevenLabs (Giọng người thật)</option>
+          <option value="edge_tts">Edge TTS (Miễn phí)</option>
+        </select>
+
+        <div id="elevenlabs-voice-wrap" class="hidden">
+          <label class="field-label" for="el-voice-select" data-i18n="el_voice_label">Giọng đọc ElevenLabs</label>
+          <select id="el-voice-select" class="select-input"></select>
+        </div>
+
         <label class="field-label" for="voice-select" data-i18n="voice_label">Giọng đọc edge-tts</label>
         <select id="voice-select" class="select-input"></select>
 
@@ -277,6 +289,23 @@
             <button type="button" class="btn-primary" id="save-api-key-btn" data-i18n="save_btn">Lưu</button>
           </div>
           <p class="helper-text" id="api-key-status"></p>
+        </div>
+
+        <div class="modal-section">
+          <label class="field-label" for="el-api-key-input" data-i18n="el_api_key_label">
+            ElevenLabs API Key (Giọng người thật tự nhiên — Free tier tại elevenlabs.io)
+          </label>
+          <div class="input-row">
+            <input
+              type="password"
+              id="el-api-key-input"
+              class="text-input"
+              placeholder="sk_..."
+              autocomplete="off"
+            />
+            <button type="button" class="btn-primary" id="save-el-key-btn" data-i18n="save_btn">Lưu</button>
+          </div>
+          <p class="helper-text" id="el-key-status"></p>
         </div>
 
         <div class="modal-section">

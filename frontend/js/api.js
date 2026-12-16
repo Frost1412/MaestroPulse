@@ -18,7 +18,7 @@ const MaestroAPI = {
     return res.json();
   },
 
-  async fetchBatch({ mood, language, voice, djFrequency, currentTrack, excludeTitles }) {
+  async fetchBatch({ mood, language, voice, ttsProvider, elevenlabsVoiceId, djFrequency, currentTrack, excludeTitles }) {
     const res = await fetch("/api/batch", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -26,6 +26,8 @@ const MaestroAPI = {
         mood,
         language,
         voice,
+        tts_provider: ttsProvider,
+        elevenlabs_voice_id: elevenlabsVoiceId,
         dj_frequency: djFrequency,
         current_track: currentTrack || null,
         exclude_titles: excludeTitles || [],
