@@ -15,6 +15,7 @@ class MaestroPlayer {
     this.tickInterval = null;
     this.volumeRampInterval = null;
     this.currentTrack = null;
+    this.pendingLoad = null;
   }
 
   initYouTube() {
@@ -42,6 +43,12 @@ class MaestroPlayer {
           this.ytReady = true;
           this.ytPlayer.setVolume(this.masterVolume);
           this._startLoop();
+          if (this.pendingLoad) {
+            const { videoId, volume } = this.pendingLoad;
+            this.pendingLoad = null;
+            this.ytPlayer.setVolume(volume);
+            this.ytPlayer.loadVideoById(videoId);
+          }
           if (this.callbacks.onReady) this.callbacks.onReady();
         },
         onStateChange: (event) => this._handleStateChange(event),
@@ -130,6 +137,8 @@ class MaestroPlayer {
     if (this.ytReady) {
       this.ytPlayer.setVolume(targetVol);
       this.ytPlayer.loadVideoById(trackItem.track.video_id);
+    } else {
+      this.pendingLoad = { videoId: trackItem.track.video_id, volume: targetVol };
     }
     if (this.callbacks.onTrackStarted) {
       this.callbacks.onTrackStarted(trackItem);
