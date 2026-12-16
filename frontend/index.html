@@ -289,6 +289,23 @@
           <label class="field-label" for="takeout-file-input" data-i18n="takeout_label">
             Import Google Takeout (watch-history.json / search-history.json / .txt)
           </label>
+          <details class="takeout-guide">
+            <summary data-i18n="takeout_guide_title">📖 Hướng dẫn lấy file lịch sử YouTube (Google Takeout)</summary>
+            <ol class="guide-steps">
+              <li data-i18n="takeout_step_1">
+                Truy cập <a href="https://takeout.google.com/" target="_blank" rel="noopener">takeout.google.com</a> và bấm <strong>Bỏ chọn tất cả (Deselect all)</strong>.
+              </li>
+              <li data-i18n="takeout_step_2">
+                Kéo xuống chọn <strong>YouTube và YouTube Music</strong> ➔ bấm <em>Tất cả dữ liệu YouTube</em> và chỉ giữ lại <strong>lịch sử (history)</strong>.
+              </li>
+              <li data-i18n="takeout_step_3">
+                Bấm <strong>Nhiều định dạng (Multiple formats)</strong> ➔ đổi mục Lịch sử từ <code>HTML</code> sang <strong><code>JSON</code></strong> (rất quan trọng!).
+              </li>
+              <li data-i18n="takeout_step_4">
+                Tạo xuất dữ liệu, giải nén file tải về, vào thư mục <code>Takeout/YouTube and YouTube Music/history/</code> và chọn file <strong><code>watch-history.json</code></strong> để tải lên bên dưới.
+              </li>
+            </ol>
+          </details>
           <div class="input-row">
             <input type="file" id="takeout-file-input" accept=".json,.txt" class="file-input" />
             <button type="button" class="btn-secondary" id="import-file-btn" data-i18n="import_btn">

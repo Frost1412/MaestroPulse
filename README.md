@@ -151,10 +151,10 @@ MaestroPulse/
 
 ---
 
-## 🚀 Quick Start (Once Implemented)
+## 🚀 Quick Start
 
 1. **Get a Free Gemini API Key**  
-   Generate a free-tier key from [Google AI Studio](https://aistudio.google.com/). *(Optional: export your YouTube `watch-history.json` via [Google Takeout](https://takeout.google.com/) for instant personalization.)*
+   Generate a free-tier key from [Google AI Studio](https://aistudio.google.com/).
 
 2. **Install Dependencies & Configure Environment**
    ```bash
@@ -165,9 +165,22 @@ MaestroPulse/
 
 3. **Start the Broadcast**
    ```bash
-   python backend/app.py
+   python -m backend.app
    ```
    Open `http://127.0.0.1:5000` in your browser and click **Start Broadcast**.
+
+### 📥 How to Import Your YouTube History (Google Takeout)
+
+To personalize MaestroPulse with your real YouTube & YouTube Music listening history:
+
+1. Visit [Google Takeout](https://takeout.google.com/) and click **Deselect all**.
+2. Scroll down and check **YouTube and YouTube Music**.
+3. Click **All YouTube data included** and keep only **history** checked.
+4. Click **Multiple formats**, find **History**, and switch the format from `HTML` to **`JSON`** *(important—MaestroPulse reads JSON)*.
+5. Create the export, download & unzip the archive, and locate `Takeout/YouTube and YouTube Music/history/watch-history.json`.
+6. In MaestroPulse, click **Settings & Archive** (top-right) and upload `watch-history.json`—the two-tier filter will strip non-music videos and build your taste archive automatically.
+
+> **Instant Alternative (5 Seconds):** Don't want to wait for a Takeout export? Open **Settings & Archive** and use **Quick Seed** to paste 3–5 favorite artists or `Artist - Song` lines!
 
 ---
 
