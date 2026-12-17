@@ -157,6 +157,7 @@ const els = {
   npArtist: document.getElementById("np-artist"),
   npSourceBadge: document.getElementById("np-source-badge"),
   npTransitionBadge: document.getElementById("np-transition-badge"),
+  npBpmBadge: document.getElementById("np-bpm-badge"),
   timeCurrent: document.getElementById("time-current"),
   timeTotal: document.getElementById("time-total"),
   transitionCue: document.getElementById("transition-cue"),
@@ -259,6 +260,9 @@ function renderQueue() {
       const reasonObj = TRANSITION_LABELS[item.transition_type] || TRANSITION_LABELS.same_vibe;
       const reasonText = reasonObj[state.uiLang];
       const dotClass = item.dj_audio_url ? "audio-ready-dot" : "audio-ready-dot silent";
+      const bpmTag = t.bpm
+        ? `<span class="queue-duration">• ~${t.bpm} BPM</span>`
+        : "";
       return `
         <div class="queue-item">
           <img class="queue-thumb" src="${t.thumbnail}" alt="" />
@@ -268,6 +272,7 @@ function renderQueue() {
             <div class="queue-meta-row">
               <span class="queue-reason">${reasonText}</span>
               <span class="queue-duration">${t.duration || ""}</span>
+              ${bpmTag}
             </div>
           </div>
           <span class="${dotClass}" title="${item.dj_audio_url ? "DJ audio ready" : "No DJ cue"}"></span>
@@ -283,6 +288,23 @@ function escapeHtml(str) {
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
+}
+
+const bpmEngine = new BpmAndPreflightEngine({
+  onPrunedTrack(videoId) {
+    MaestroAPI.reportError(videoId);
+  },
+});
+
+function runLookaheadPreflight() {
+  bpmEngine.preflightQueueLookahead(state.queue, 2).then((mutated) => {
+    if (mutated || state.queue.some((q) => q.track && q.track.bpm)) {
+      renderQueue();
+    }
+    if (state.started && state.queue.length <= 2) {
+      prefetchQueueIfNeeded();
+    }
+  });
 }
 
 async function prefetchQueueIfNeeded(force = false) {
@@ -314,6 +336,7 @@ async function prefetchQueueIfNeeded(force = false) {
         els.npSourceBadge.textContent =
           data.source === "fallback" ? "FALLBACK ARCHIVE" : `AI • ${data.source.toUpperCase()}`;
         renderQueue();
+        runLookaheadPreflight();
       }
     } catch (err) {
       console.error("Prefetch error:", err);
@@ -330,6 +353,7 @@ function consumeNextTrack() {
   if (state.queue.length === 0) return null;
   const next = state.queue.shift();
   renderQueue();
+  runLookaheadPreflight();
   if (state.queue.length <= 2) {
     prefetchQueueIfNeeded();
   }
@@ -369,6 +393,12 @@ const player = new MaestroPlayer({
     els.npArtist.textContent = t.artist;
     els.npTransitionBadge.textContent =
       (TRANSITION_LABELS[item.transition_type] || TRANSITION_LABELS.same_vibe)[state.uiLang];
+    if (t.bpm) {
+      els.npBpmBadge.textContent = `~${t.bpm} BPM`;
+      els.npBpmBadge.classList.remove("hidden");
+    } else {
+      els.npBpmBadge.classList.add("hidden");
+    }
 
     if (item.dj_script) {
       els.djScript.textContent = `“${item.dj_script}”`;
