@@ -710,6 +710,14 @@ body {
   border-radius: 12px;
   border: 1px solid var(--border-subtle);
   background: var(--bg-card);
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+.queue-item.clickable {
+  cursor: pointer;
+}
+.queue-item.clickable:hover {
+  border-color: var(--gold);
+  transform: translateX(2px);
 }
 
 .queue-thumb {

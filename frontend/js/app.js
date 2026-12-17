@@ -255,7 +255,7 @@ function renderQueue() {
   }
 
   els.queueList.innerHTML = state.queue
-    .map((item) => {
+    .map((item, idx) => {
       const t = item.track;
       const reasonObj = TRANSITION_LABELS[item.transition_type] || TRANSITION_LABELS.same_vibe;
       const reasonText = reasonObj[state.uiLang];
@@ -264,7 +264,7 @@ function renderQueue() {
         ? `<span class="queue-duration">• ~${t.bpm} BPM</span>`
         : "";
       return `
-        <div class="queue-item">
+        <div class="queue-item clickable" data-queue-idx="${idx}" title="Click to play">
           <img class="queue-thumb" src="${t.thumbnail}" alt="" />
           <div class="queue-info">
             <div class="queue-title">${escapeHtml(t.title)}</div>
@@ -280,6 +280,19 @@ function renderQueue() {
       `;
     })
     .join("");
+
+  els.queueList.querySelectorAll(".queue-item[data-queue-idx]").forEach((node) => {
+    node.addEventListener("click", () => {
+      const idx = Number(node.dataset.queueIdx);
+      if (Number.isNaN(idx) || idx < 0 || idx >= state.queue.length) return;
+      const [picked] = state.queue.splice(idx, 1);
+      renderQueue();
+      runLookaheadPreflight();
+      if (state.queue.length <= 2) prefetchQueueIfNeeded();
+      player.cancelTransition();
+      player.playOpeningBroadcast(picked);
+    });
+  });
 }
 
 function escapeHtml(str) {
@@ -597,9 +610,14 @@ els.skipBtn.addEventListener("click", () => {
     .catch(() => {});
 });
 
-els.djCueBtn.addEventListener("click", () => {
-  if (!state.currentItem) return;
-  player.triggerTransitionNow();
+els.djCueBtn.addEventListener("click", async () => {
+  if (!state.started) return;
+  if (state.queue.length === 0) {
+    await prefetchQueueIfNeeded(true);
+  }
+  if (state.queue.length > 0) {
+    player.triggerTransitionNow();
+  }
 });
 
 els.volumeSlider.addEventListener("input", (e) => {

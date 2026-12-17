@@ -70,26 +70,36 @@ def _score_candidate(item: dict[str, Any]) -> int:
             score -= 6
 
     title = (item.get("title") or "").lower()
-    if any(kw in title for kw in ("official", "lyrics", "audio", "mv", "visualizer", "acoustic")):
-        score += 5
-    if any(kw in title for kw in ("karaoke", "reaction", "cover", "tutorial", "nightcore", "sped up")):
-        score -= 8
+    if any(kw in title for kw in ("official music video", "official video", "official audio", "lyrics", "mv", "visualizer", "acoustic")):
+        score += 6
+    if any(kw in title for kw in ("tiktok", "sub español", "remix", "karaoke", "reaction", "cover", "tutorial", "nightcore", "sped up", "slowed", "8d", "mashup")):
+        score -= 12
     return score
 
 
-def _is_embeddable(video_id: str) -> bool:
-    """Check YouTube oEmbed endpoint to filter out embed-disabled videos (Error 150)."""
+def _is_embeddable(video_id: str, client: YTMusic | None = None) -> bool:
+    """Check YouTube oEmbed + playabilityStatus to filter out embed-disabled videos."""
     url = f"https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v={video_id}&format=json"
     req = Request(url, headers={"User-Agent": "Mozilla/5.0"})
     try:
         with urlopen(req, timeout=1.0) as resp:
-            return resp.status == 200
+            if resp.status != 200:
+                return False
     except HTTPError as exc:
         if exc.code in (401, 403, 404):
             return False
-        return True
     except (URLError, TimeoutError, OSError):
-        return True
+        pass
+
+    if client is not None:
+        try:
+            song_info = client.get_song(video_id)
+            ps = song_info.get("playabilityStatus") or {}
+            if ps.get("status") != "OK" or ps.get("playableInEmbed") is False:
+                return False
+        except Exception:
+            pass
+    return True
 
 
 def _rank_candidates(
@@ -109,7 +119,7 @@ def _rank_candidates(
     return valid
 
 
-MAX_ALTERNATES = 3
+MAX_ALTERNATES = 1
 
 
 def resolve_track(
@@ -145,7 +155,7 @@ def resolve_track(
 
     chosen = ranked[0]
     for candidate in ranked[:3]:
-        if _is_embeddable(candidate["videoId"]):
+        if _is_embeddable(candidate["videoId"], client):
             chosen = candidate
             break
     alternates = [c["videoId"] for c in ranked if c["videoId"] != chosen["videoId"]][:MAX_ALTERNATES]

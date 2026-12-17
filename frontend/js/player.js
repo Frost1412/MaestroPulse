@@ -27,6 +27,7 @@ class MaestroPlayer {
     this.fallbackTimer = null;
     this.tickInterval = null;
     this.volumeRampInterval = null;
+    this.loadWatchdog = null;
     this.currentTrack = null;
     this.pendingLoad = null;
   }
@@ -165,7 +166,10 @@ class MaestroPlayer {
   }
 
   triggerTransitionNow() {
-    if (!this.isTransitioning) this._beginTransition();
+    if (this.isTransitioning) {
+      this.cancelTransition();
+    }
+    this._beginTransition();
   }
 
   setMasterVolume(vol) {
@@ -201,6 +205,7 @@ class MaestroPlayer {
     if (this.ytReady) {
       this.ytPlayer.setVolume(targetVol);
       this.ytPlayer.loadVideoById(trackItem.track.video_id);
+      this._startLoadWatchdog(trackItem.track.video_id);
     } else {
       this.pendingLoad = { videoId: trackItem.track.video_id, volume: targetVol };
     }
@@ -226,6 +231,7 @@ class MaestroPlayer {
 
   cancelTransition() {
     this.transitionId += 1;
+    this._clearLoadWatchdog();
     this._clearVolumeRamp();
     this._clearFallbackTimer();
     this.isTransitioning = false;
@@ -357,9 +363,31 @@ class MaestroPlayer {
     }
   }
 
+  _startLoadWatchdog(videoId) {
+    this._clearLoadWatchdog();
+    this.loadWatchdog = setTimeout(() => {
+      this.loadWatchdog = null;
+      if (!this.ytReady || !this.currentTrack || this.currentTrack.video_id !== videoId) return;
+      const st = this.ytPlayer.getPlayerState ? this.ytPlayer.getPlayerState() : -1;
+      if (st !== YT.PlayerState.PLAYING && st !== YT.PlayerState.PAUSED) {
+        this._handleError({ data: 150 });
+      }
+    }, 5500);
+  }
+
+  _clearLoadWatchdog() {
+    if (this.loadWatchdog) {
+      clearTimeout(this.loadWatchdog);
+      this.loadWatchdog = null;
+    }
+  }
+
   // ----------------------------------------------------------- YouTube events
 
   _handleStateChange(event) {
+    if (event.data === YT.PlayerState.PLAYING || event.data === YT.PlayerState.PAUSED) {
+      this._clearLoadWatchdog();
+    }
     const isPlaying = event.data === YT.PlayerState.PLAYING;
     if (this.callbacks.onPlayStateChange) this.callbacks.onPlayStateChange(isPlaying);
 
@@ -376,6 +404,7 @@ class MaestroPlayer {
 
   _handleError(event) {
     // 2 = bad id, 5 = html5 error, 100 = not found, 101/150 = embed blocked
+    this._clearLoadWatchdog();
     const badId = this.currentTrack ? this.currentTrack.video_id : null;
     this.cancelTransition();
     if (this.callbacks.onVideoError) this.callbacks.onVideoError(badId, event.data);
