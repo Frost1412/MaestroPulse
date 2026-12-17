@@ -5,7 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import random
+import threading
 from datetime import datetime, timezone
 from typing import Any
 
@@ -20,6 +22,7 @@ from backend.config import (
 )
 
 logger = logging.getLogger(__name__)
+_db_lock = threading.RLock()
 
 NON_MUSIC_KEYWORDS = (
     "review",
@@ -101,52 +104,59 @@ def _split_title_artist(title: str, channel: str = "") -> tuple[str, str]:
     return cleaned, artist
 
 
+def _atomic_write_json(path: Any, payload: Any) -> None:
+    tmp_path = path.with_suffix(".tmp")
+    tmp_path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    os.replace(tmp_path, path)
+
+
 def load_taste_db() -> dict[str, Any]:
-    ensure_directories()
-    default_db: dict[str, Any] = {
-        "tracks": {},
-        "recent_track_ids": [],
-        "disliked_artists": [],
-    }
-    if not TASTE_DB_PATH.exists():
+    with _db_lock:
+        ensure_directories()
+        default_db: dict[str, Any] = {
+            "tracks": {},
+            "recent_track_ids": [],
+            "disliked_artists": [],
+        }
+        if not TASTE_DB_PATH.exists():
+            return default_db
+        try:
+            data = json.loads(TASTE_DB_PATH.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                data.setdefault("tracks", {})
+                data.setdefault("recent_track_ids", [])
+                data.setdefault("disliked_artists", [])
+                return data
+        except (OSError, json.JSONDecodeError) as exc:
+            logger.warning("Failed to read taste_db.json: %s", exc)
         return default_db
-    try:
-        data = json.loads(TASTE_DB_PATH.read_text(encoding="utf-8"))
-        if isinstance(data, dict):
-            data.setdefault("tracks", {})
-            data.setdefault("recent_track_ids", [])
-            data.setdefault("disliked_artists", [])
-            return data
-    except (OSError, json.JSONDecodeError):
-        pass
-    return default_db
 
 
 def save_taste_db(db: dict[str, Any]) -> None:
-    ensure_directories()
-    TASTE_DB_PATH.write_text(
-        json.dumps(db, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+    with _db_lock:
+        ensure_directories()
+        _atomic_write_json(TASTE_DB_PATH, db)
 
 
 def load_history_cache() -> dict[str, Any]:
-    ensure_directories()
-    if not HISTORY_CACHE_PATH.exists():
-        return {}
-    try:
-        data = json.loads(HISTORY_CACHE_PATH.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except (OSError, json.JSONDecodeError):
-        return {}
+    with _db_lock:
+        ensure_directories()
+        if not HISTORY_CACHE_PATH.exists():
+            return {}
+        try:
+            data = json.loads(HISTORY_CACHE_PATH.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except (OSError, json.JSONDecodeError):
+            return {}
 
 
 def save_history_cache(cache: dict[str, Any]) -> None:
-    ensure_directories()
-    HISTORY_CACHE_PATH.write_text(
-        json.dumps(cache, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+    with _db_lock:
+        ensure_directories()
+        _atomic_write_json(HISTORY_CACHE_PATH, cache)
 
 
 def prefilter_history_item(title: str, channel: str = "") -> str:
@@ -412,40 +422,41 @@ def record_feedback(
     language: str = "vi",
 ) -> dict[str, Any]:
     """Update track score and artist affinity on Like or Skip."""
-    db = load_taste_db()
-    tracks = db["tracks"]
+    with _db_lock:
+        db = load_taste_db()
+        tracks = db["tracks"]
 
-    if video_id not in tracks:
-        tracks[video_id] = {
-            "title": title or "Unknown Track",
-            "artist": artist or "Unknown Artist",
-            "mood": mood,
-            "language": language,
-            "score": 1,
-            "play_count": 1,
-            "liked": False,
-            "skipped": 0,
-            "embed_blocked": False,
-            "last_played": _utc_now_iso(),
-        }
+        if video_id not in tracks:
+            tracks[video_id] = {
+                "title": title or "Unknown Track",
+                "artist": artist or "Unknown Artist",
+                "mood": mood,
+                "language": language,
+                "score": 1,
+                "play_count": 1,
+                "liked": False,
+                "skipped": 0,
+                "embed_blocked": False,
+                "last_played": _utc_now_iso(),
+            }
 
-    track = tracks[video_id]
-    if action == "like":
-        track["liked"] = True
-        track["score"] = track.get("score", 1) + 3
-    elif action == "skip":
-        track["skipped"] = track.get("skipped", 0) + 1
-        penalty = 2 if elapsed_seconds < 20 else 1
-        track["score"] = track.get("score", 1) - penalty
+        track = tracks[video_id]
+        if action == "like":
+            track["liked"] = True
+            track["score"] = track.get("score", 1) + 3
+        elif action == "skip":
+            track["skipped"] = track.get("skipped", 0) + 1
+            penalty = 2 if elapsed_seconds < 20 else 1
+            track["score"] = track.get("score", 1) - penalty
 
-        artist_name = track.get("artist", "")
-        if artist_name and track["skipped"] >= 3 and not track.get("liked"):
-            disliked = db.setdefault("disliked_artists", [])
-            if artist_name not in disliked:
-                disliked.append(artist_name)
+            artist_name = track.get("artist", "")
+            if artist_name and track["skipped"] >= 3 and not track.get("liked"):
+                disliked = db.setdefault("disliked_artists", [])
+                if artist_name not in disliked:
+                    disliked.append(artist_name)
 
-    save_taste_db(db)
-    return track
+        save_taste_db(db)
+        return track
 
 
 def record_played(
@@ -456,54 +467,56 @@ def record_played(
     language: str = "vi",
 ) -> None:
     """Record a track play and maintain recent_track_ids window."""
-    db = load_taste_db()
-    tracks = db["tracks"]
-    if video_id not in tracks:
-        tracks[video_id] = {
-            "title": title,
-            "artist": artist,
-            "mood": mood,
-            "language": language,
-            "score": 1,
-            "play_count": 0,
-            "liked": False,
-            "skipped": 0,
-            "embed_blocked": False,
-            "last_played": None,
-        }
-    tracks[video_id]["play_count"] = tracks[video_id].get("play_count", 0) + 1
-    tracks[video_id]["last_played"] = _utc_now_iso()
+    with _db_lock:
+        db = load_taste_db()
+        tracks = db["tracks"]
+        if video_id not in tracks:
+            tracks[video_id] = {
+                "title": title,
+                "artist": artist,
+                "mood": mood,
+                "language": language,
+                "score": 1,
+                "play_count": 0,
+                "liked": False,
+                "skipped": 0,
+                "embed_blocked": False,
+                "last_played": None,
+            }
+        tracks[video_id]["play_count"] = tracks[video_id].get("play_count", 0) + 1
+        tracks[video_id]["last_played"] = _utc_now_iso()
 
-    recent = db.setdefault("recent_track_ids", [])
-    if video_id in recent:
-        recent.remove(video_id)
-    recent.append(video_id)
-    db["recent_track_ids"] = recent[-30:]
-    save_taste_db(db)
+        recent = db.setdefault("recent_track_ids", [])
+        if video_id in recent:
+            recent.remove(video_id)
+        recent.append(video_id)
+        db["recent_track_ids"] = recent[-30:]
+        save_taste_db(db)
 
 
 def mark_embed_blocked(video_id: str) -> None:
     """Flag a videoId as embed_blocked so it is never selected again."""
     if not video_id:
         return
-    db = load_taste_db()
-    track = db["tracks"].get(video_id)
-    if track:
-        track["embed_blocked"] = True
-    else:
-        db["tracks"][video_id] = {
-            "title": "Blocked Video",
-            "artist": "Unknown",
-            "mood": "auto",
-            "language": "en",
-            "score": -10,
-            "play_count": 0,
-            "liked": False,
-            "skipped": 0,
-            "embed_blocked": True,
-            "last_played": None,
-        }
-    save_taste_db(db)
+    with _db_lock:
+        db = load_taste_db()
+        track = db["tracks"].get(video_id)
+        if track:
+            track["embed_blocked"] = True
+        else:
+            db["tracks"][video_id] = {
+                "title": "Blocked Video",
+                "artist": "Unknown",
+                "mood": "auto",
+                "language": "en",
+                "score": -10,
+                "play_count": 0,
+                "liked": False,
+                "skipped": 0,
+                "embed_blocked": True,
+                "last_played": None,
+            }
+        save_taste_db(db)
 
 
 def get_blocked_ids() -> set[str]:
