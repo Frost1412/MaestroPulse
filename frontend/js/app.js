@@ -379,7 +379,7 @@ function consumeNextTrack() {
  * (double-click on Skip, error + empty-queue at once) can never skip two tracks.
  */
 let advancing = false;
-async function playNextNow() {
+async function playNextNow({ keepTransition = false } = {}) {
   if (advancing) return;
   advancing = true;
   try {
@@ -388,7 +388,10 @@ async function playNextNow() {
       await prefetchQueueIfNeeded(true);
       next = consumeNextTrack();
     }
-    if (next) player.playTrack(next);
+    if (next) {
+      const startVol = keepTransition ? Math.min(20, player.masterVolume) : null;
+      player.playTrack(next, startVol, keepTransition);
+    }
   } finally {
     advancing = false;
   }
@@ -473,18 +476,21 @@ const player = new MaestroPlayer({
     els.visualizer.classList.toggle("active", isPlaying);
   },
 
-  onVideoError(badVideoId) {
+  onVideoError(badVideoId, _code, keepDjSpeaking = false) {
     if (badVideoId) {
       MaestroAPI.reportError(badVideoId);
     }
+    const keepTransition = Boolean(keepDjSpeaking);
+    const startVol = keepTransition ? Math.min(20, player.masterVolume) : null;
+
     // Same song, different upload: retry an alternate before giving up on the track.
     const cur = state.currentItem;
     if (cur && cur.track.video_id === badVideoId && cur.track.alternates?.length) {
       cur.track.video_id = cur.track.alternates.shift();
-      player.playTrack(cur, null, false);
+      player.playTrack(cur, startVol, keepTransition);
       return;
     }
-    playNextNow();
+    playNextNow({ keepTransition });
   },
 
   onQueueEmpty() {

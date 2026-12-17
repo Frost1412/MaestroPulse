@@ -406,7 +406,12 @@ class MaestroPlayer {
     // 2 = bad id, 5 = html5 error, 100 = not found, 101/150 = embed blocked
     this._clearLoadWatchdog();
     const badId = this.currentTrack ? this.currentTrack.video_id : null;
-    this.cancelTransition();
-    if (this.callbacks.onVideoError) this.callbacks.onVideoError(badId, event.data);
+    const keepDjSpeaking = this.djSpeaking;
+    if (!keepDjSpeaking) {
+      this.cancelTransition();
+    }
+    if (this.callbacks.onVideoError) {
+      this.callbacks.onVideoError(badId, event.data, keepDjSpeaking);
+    }
   }
 }
