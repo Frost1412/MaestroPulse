@@ -298,19 +298,19 @@ class MaestroPlayer {
     this.isTransitioning = true;
     this.earlyCueTriggered = false;
 
-    this._rampVolume(this.masterVolume, Math.min(22, this.masterVolume), 1500, true);
+    this._rampVolume(this.masterVolume, Math.min(14, this.masterVolume), 1500, true);
 
     if (nextItem.dj_audio_url && this.djAudio) {
       const modeB = this.transitionMode === "mode_b";
       this._speak(nextItem, id, {
-        onEarlyCue: modeB ? () => this._advanceToNext(15, true) : null,
+        onEarlyCue: modeB ? () => this._advanceToNext(10, true) : null,
         onDone: () => {
           if (this.earlyCueTriggered) {
             // Next track already playing quietly under the voice: now bring it up.
             this.isTransitioning = false;
-            this._rampVolume(15, this.masterVolume, 1500, false);
+            this._rampVolume(10, this.masterVolume, 1500, false);
           } else {
-            this._advanceToNext(25, false);
+            this._advanceToNext(20, false);
           }
         },
       });

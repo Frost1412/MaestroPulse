@@ -309,12 +309,24 @@ const bpmEngine = new BpmAndPreflightEngine({
   },
 });
 
+let _preloadedAudioUrl = null;
+function preloadNextDjAudio() {
+  const nextUrl = state.queue[0]?.dj_audio_url;
+  if (!nextUrl || nextUrl === _preloadedAudioUrl) return;
+  _preloadedAudioUrl = nextUrl;
+  const pre = new Audio();
+  pre.preload = "auto";
+  pre.src = nextUrl;
+}
+
 function runLookaheadPreflight() {
+  preloadNextDjAudio();
   bpmEngine.preflightQueueLookahead(state.queue, 2).then((mutated) => {
     if (mutated || state.queue.some((q) => q.track && q.track.bpm)) {
       renderQueue();
+      preloadNextDjAudio();
     }
-    if (state.started && state.queue.length <= 2) {
+    if (state.started && state.queue.length <= 3) {
       prefetchQueueIfNeeded();
     }
   });
@@ -324,7 +336,7 @@ async function prefetchQueueIfNeeded(force = false) {
   if (state.isPrefetching && state.prefetchPromise) {
     return state.prefetchPromise;
   }
-  if (!force && state.queue.length > 2) return;
+  if (!force && state.queue.length > 3) return;
 
   state.isPrefetching = true;
   state.prefetchPromise = (async () => {
@@ -345,7 +357,27 @@ async function prefetchQueueIfNeeded(force = false) {
       });
 
       if (Array.isArray(data.items) && data.items.length > 0) {
-        state.queue.push(...data.items);
+        const seenIds = new Set(state.queue.map((q) => q.track?.video_id).filter(Boolean));
+        if (state.currentItem?.track?.video_id) seenIds.add(state.currentItem.track.video_id);
+        const seenTitles = new Set(
+          state.queue.map((q) => (q.track?.title || "").trim().toLowerCase()).filter(Boolean)
+        );
+        if (state.currentItem?.track?.title) {
+          seenTitles.add(state.currentItem.track.title.trim().toLowerCase());
+        }
+
+        const uniqueItems = data.items.filter((it) => {
+          const vid = it.track?.video_id;
+          const titleKey = (it.track?.title || "").trim().toLowerCase();
+          if (!vid || seenIds.has(vid) || (titleKey && seenTitles.has(titleKey))) {
+            return false;
+          }
+          seenIds.add(vid);
+          if (titleKey) seenTitles.add(titleKey);
+          return true;
+        });
+
+        state.queue.push(...uniqueItems);
         els.npSourceBadge.textContent =
           data.source === "fallback" ? "FALLBACK ARCHIVE" : `AI • ${data.source.toUpperCase()}`;
         renderQueue();
@@ -367,7 +399,7 @@ function consumeNextTrack() {
   const next = state.queue.shift();
   renderQueue();
   runLookaheadPreflight();
-  if (state.queue.length <= 2) {
+  if (state.queue.length <= 3) {
     prefetchQueueIfNeeded();
   }
   return next;

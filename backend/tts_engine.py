@@ -17,7 +17,23 @@ logger = logging.getLogger(__name__)
 
 AUDIO_MAX_AGE_SECONDS = 20 * 60  # 20 minutes
 ELEVENLABS_TTS_URL = "https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
-ELEVENLABS_MODEL_ID = "eleven_flash_v2_5"
+ELEVENLABS_FLASH_MODEL = "eleven_flash_v2_5"
+ELEVENLABS_MULTI_MODEL = "eleven_multilingual_v2"
+
+FALLBACK_VOICE_BY_LANG = {
+    "vi": "vi-VN-HoaiMyNeural",
+    "en": "en-US-AvaMultilingualNeural",
+    "it": "it-IT-ElsaNeural",
+    "bilingual": "vi-VN-HoaiMyNeural",
+}
+
+
+def _resolve_edge_voice(voice_id: str, language: str) -> str:
+    """Ensure edge-tts voice matches script language so accents never mismatch."""
+    lang_prefix = "vi-" if language in ("vi", "bilingual") else f"{language}-"
+    if voice_id and voice_id.startswith(lang_prefix):
+        return voice_id
+    return FALLBACK_VOICE_BY_LANG.get(language, voice_id or "vi-VN-HoaiMyNeural")
 
 
 def cleanup_old_audio(
@@ -44,6 +60,7 @@ async def _synthesize_elevenlabs_async(
     elevenlabs_voice_id: str,
     elevenlabs_api_key: str,
     output_path: Path,
+    language: str = "vi",
 ) -> bool:
     """Call ElevenLabs REST API and write MP3 audio to output_path."""
     url = ELEVENLABS_TTS_URL.format(voice_id=elevenlabs_voice_id)
@@ -52,9 +69,10 @@ async def _synthesize_elevenlabs_async(
         "Content-Type": "application/json",
         "Accept": "audio/mpeg",
     }
+    model_id = ELEVENLABS_MULTI_MODEL if language in ("vi", "bilingual") else ELEVENLABS_FLASH_MODEL
     payload = {
         "text": text,
-        "model_id": ELEVENLABS_MODEL_ID,
+        "model_id": model_id,
         "voice_settings": {
             "stability": 0.45,
             "similarity_boost": 0.78,
@@ -107,6 +125,7 @@ async def _synthesize_one_async(
     tts_provider: str = "auto",
     elevenlabs_api_key: str = "",
     elevenlabs_voice_id: str = "JBFqnCBsd6RMkjVDRZzb",
+    language: str = "vi",
 ) -> str | None:
     """Synthesize a single script string into an MP3 file and return its URL path."""
     cleaned = (text or "").strip()
@@ -126,13 +145,15 @@ async def _synthesize_one_async(
             elevenlabs_voice_id,
             elevenlabs_api_key.strip(),
             output_path,
+            language=language,
         )
         if ok:
             return f"/static/dj_audio/{filename}"
         output_path.unlink(missing_ok=True)
 
-    # Fallback to edge-tts
-    ok = await _synthesize_edge_async(cleaned, voice_id, output_path)
+    # Fallback to language-matched edge-tts
+    matched_edge_voice = _resolve_edge_voice(voice_id, language)
+    ok = await _synthesize_edge_async(cleaned, matched_edge_voice, output_path)
     if ok:
         return f"/static/dj_audio/{filename}"
     output_path.unlink(missing_ok=True)
@@ -146,6 +167,7 @@ async def _synthesize_many_async(
     tts_provider: str = "auto",
     elevenlabs_api_key: str = "",
     elevenlabs_voice_id: str = "JBFqnCBsd6RMkjVDRZzb",
+    language: str = "vi",
 ) -> list[str | None]:
     """Concurrently synthesize a batch of DJ scripts."""
     tasks = [
@@ -156,6 +178,7 @@ async def _synthesize_many_async(
             tts_provider=tts_provider,
             elevenlabs_api_key=elevenlabs_api_key,
             elevenlabs_voice_id=elevenlabs_voice_id,
+            language=language,
         )
         for script in scripts
     ]
@@ -169,6 +192,7 @@ def synthesize_speech(
     tts_provider: str = "auto",
     elevenlabs_api_key: str = "",
     elevenlabs_voice_id: str = "JBFqnCBsd6RMkjVDRZzb",
+    language: str = "vi",
 ) -> str | None:
     """Synchronous wrapper to synthesize one DJ script and prune stale audio."""
     cleanup_old_audio(audio_dir)
@@ -180,6 +204,7 @@ def synthesize_speech(
             tts_provider=tts_provider,
             elevenlabs_api_key=elevenlabs_api_key,
             elevenlabs_voice_id=elevenlabs_voice_id,
+            language=language,
         )
     )
 
@@ -191,6 +216,7 @@ def synthesize_batch_scripts(
     tts_provider: str = "auto",
     elevenlabs_api_key: str = "",
     elevenlabs_voice_id: str = "JBFqnCBsd6RMkjVDRZzb",
+    language: str = "vi",
 ) -> list[str | None]:
     """Synthesize multiple DJ scripts concurrently and prune stale audio files."""
     cleanup_old_audio(audio_dir)
@@ -204,5 +230,6 @@ def synthesize_batch_scripts(
             tts_provider=tts_provider,
             elevenlabs_api_key=elevenlabs_api_key,
             elevenlabs_voice_id=elevenlabs_voice_id,
+            language=language,
         )
     )

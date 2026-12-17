@@ -168,6 +168,7 @@ def api_batch() -> Any:
             tts_provider=tts_provider,
             elevenlabs_api_key=elevenlabs_api_key,
             elevenlabs_voice_id=elevenlabs_voice_id,
+            language=language,
         )
         for idx_pos, url in zip(script_indices, audio_urls):
             resolved_items[idx_pos]["dj_audio_url"] = url
