@@ -93,3 +93,4 @@ function detectBpmFromPcm(samples, sampleRate) {
 
   return bestBpm;
 }
+
